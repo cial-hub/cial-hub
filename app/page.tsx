@@ -61,7 +61,7 @@ export default function Home() {
             </div>
           </div>
           <a
-            href="https://wa.me/5561000000000"
+            href="https://wa.me/5561996539692"
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center gap-2 bg-white text-orange-700 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-orange-50 transition"
