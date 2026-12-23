@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ClipboardList } from 'lucide-react';
+import { useLoja } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
 import {
   COLUNAS_ORDEM,
@@ -23,6 +24,7 @@ export default function LevarParaOficina({
   itens: { pecaId: string; quantidade: number }[];
 }) {
   const router = useRouter();
+  const loja = useLoja();
   // Vem no endereço quando o catálogo foi aberto a partir de uma OS
   const osDoEndereco = useSearchParams().get('os') || '';
   const [numero, setNumero] = useState('');
@@ -65,6 +67,13 @@ export default function LevarParaOficina({
   }, [numero, tentativa]);
 
   if (!equipamento) return null;
+  if (!loja) {
+    return (
+      <p className="border-t border-slate-200 pt-3 text-sm text-slate-600">
+        Para levar as peças para a oficina, entre com a senha da sua loja.
+      </p>
+    );
+  }
 
   // Vale só a resposta do número que está no campo agora
   const resposta = numero && busca?.numero === numero ? busca : null;

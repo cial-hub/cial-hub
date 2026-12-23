@@ -6,9 +6,11 @@ import { useSearchParams } from 'next/navigation';
 import { ArrowLeft, Wrench } from 'lucide-react';
 import ListaDeOrdens from '@/components/oficina/ListaDeOrdens';
 import DetalheDaOrdem from '@/components/oficina/DetalheDaOrdem';
+import { useLoja } from '@/lib/lojas';
 
 function OficinaConteudo() {
   const id = useSearchParams().get('id') || '';
+  const loja = useLoja();
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 pb-16">
       <header className="bg-orange-600 text-white shadow-sm">
@@ -28,7 +30,16 @@ function OficinaConteudo() {
           <ArrowLeft className="w-4 h-4" />
           {id ? 'Voltar para as OS' : 'Voltar para o catálogo'}
         </Link>
-        {id ? <DetalheDaOrdem key={id} id={id} /> : <ListaDeOrdens />}
+        {!loja ? (
+          <p className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-700">
+            A oficina separa as OS por loja. Clique em <strong>Sair</strong>, no alto da tela, e
+            entre com a senha da sua loja.
+          </p>
+        ) : id ? (
+          <DetalheDaOrdem key={id} id={id} />
+        ) : (
+          <ListaDeOrdens />
+        )}
       </div>
     </main>
   );
