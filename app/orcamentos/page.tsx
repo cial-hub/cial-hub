@@ -15,8 +15,8 @@ import { supabase } from '@/lib/supabase';
 
 const FILTROS: { titulo: string; status: StatusOrcamento[] }[] = [
   { titulo: 'Em andamento', status: ['pendente', 'enviado'] },
-  { titulo: 'Vendidos', status: ['vendido'] },
-  { titulo: 'Não venderam', status: ['nao_vendido'] },
+  { titulo: 'Pedidos', status: ['vendido'] },
+  { titulo: 'Não fecharam', status: ['nao_vendido'] },
 ];
 const LIMITE = 200;
 
@@ -50,7 +50,7 @@ export default function OrcamentosPage() {
   }, [filtro]);
 
   async function copiarLinkDoCliente() {
-    const link = `${window.location.origin}/pedido`;
+    const link = `${window.location.origin}/solicitar-orcamento`;
     try {
       await navigator.clipboard.writeText(link);
       setLinkCopiado(true);
@@ -150,7 +150,7 @@ export default function OrcamentosPage() {
                           {texto}
                         </span>
                         {o.origem === 'cliente' && (
-                          <span className="text-xs text-slate-500">pedido pelo cliente</span>
+                          <span className="text-xs text-slate-500">enviado pelo cliente</span>
                         )}
                       </div>
                       <div className="text-sm text-slate-800 mt-1 truncate">{o.cliente_nome}</div>

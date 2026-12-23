@@ -43,7 +43,7 @@ export default function CampoQuantidade({
         onChange={(e) => digitar(e.target.value)}
         onFocus={(e) => e.target.select()}
         onBlur={() => setTexto(String(quantidade))}
-        // Dentro do formulário do pedido, Enter não pode enviar tudo
+        // Dentro do formulário do cliente, Enter não pode enviar tudo
         onKeyDown={(e) => {
           if (e.key !== 'Enter') return;
           e.preventDefault();

@@ -75,7 +75,7 @@ export default function Acesso({ children }: { children: ReactNode }) {
   }
 
   // Página do cliente: aberta, e só usa as funções pedido_* do banco
-  if (caminho === '/pedido') return <>{children}</>;
+  if (caminho === '/solicitar-orcamento') return <>{children}</>;
 
   if (situacao === 'dentro') {
     return (

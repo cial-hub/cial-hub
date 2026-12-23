@@ -1,6 +1,7 @@
 export type Conferencia = 'pendente' | 'tem' | 'parcial' | 'nao_tem';
 // O que o cliente vê: o preço de cada peça ou só o total
 export type ExibicaoDePreco = 'por_peca' | 'so_total';
+// enviado = em negociação com o cliente; vendido = virou pedido; nao_vendido = não fechou
 export type StatusOrcamento = 'pendente' | 'enviado' | 'vendido' | 'nao_vendido';
 
 export interface ItemSalvo {
@@ -32,7 +33,7 @@ export interface Orcamento {
   cliente_nome: string | null;
   cliente_whatsapp: string | null;
   observacoes: string | null;
-  // Recado escrito pelo cliente na página de pedido
+  // Recado escrito pelo cliente ao solicitar o orçamento
   peca_nao_encontrada: string | null;
   status: StatusOrcamento;
   created_at: string;
@@ -81,10 +82,19 @@ export function estoqueConferido(itens: ItemSalvo[]) {
   return itens.length > 0 && itens.every((i) => i.conferencia !== 'pendente');
 }
 
+export const ETAPAS = ['Orçamento', 'Conferência de estoque', 'Negociação', 'Pedido'];
+
+// Posição em ETAPAS da etapa em que o orçamento está
+export function etapaDoOrcamento(o: Orcamento) {
+  if (o.status === 'vendido') return 3;
+  if (o.status === 'enviado') return 2;
+  return 1;
+}
+
 export function situacaoDoOrcamento(o: Orcamento): { texto: string; cor: string } {
-  if (o.status === 'vendido') return { texto: 'Vendido', cor: 'bg-emerald-100 text-emerald-800' };
-  if (o.status === 'nao_vendido') return { texto: 'Não vendeu', cor: 'bg-slate-200 text-slate-700' };
-  if (o.status === 'enviado') return { texto: 'Enviado ao cliente', cor: 'bg-sky-100 text-sky-800' };
+  if (o.status === 'vendido') return { texto: 'Pedido', cor: 'bg-emerald-100 text-emerald-800' };
+  if (o.status === 'nao_vendido') return { texto: 'Não fechou', cor: 'bg-slate-200 text-slate-700' };
+  if (o.status === 'enviado') return { texto: 'Em negociação', cor: 'bg-sky-100 text-sky-800' };
   return estoqueConferido(o.orcamento_itens)
     ? { texto: 'Pronto para enviar', cor: 'bg-orange-100 text-orange-800' }
     : { texto: 'Conferir estoque', cor: 'bg-amber-100 text-amber-900' };
