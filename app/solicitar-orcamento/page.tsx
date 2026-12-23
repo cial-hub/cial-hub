@@ -84,7 +84,7 @@ function EscolherMaquina() {
         {maquinas.map((m) => (
           <li key={m.id}>
             <Link
-              href={`/pedido?id=${m.id}`}
+              href={`/solicitar-orcamento?id=${m.id}`}
               className="bg-white border border-slate-200 hover:border-orange-300 rounded-xl p-4 flex items-center justify-between"
             >
               <span>
@@ -102,7 +102,7 @@ function EscolherMaquina() {
   );
 }
 
-function MontarPedido({ id }: { id: string }) {
+function MontarSolicitacao({ id }: { id: string }) {
   const [maquina, setMaquina] = useState<MaquinaCompleta | null>(null);
   const [situacao, setSituacao] = useState<'carregando' | 'pronto' | 'erro'>('carregando');
   const [vistaId, setVistaId] = useState('');
@@ -113,7 +113,7 @@ function MontarPedido({ id }: { id: string }) {
   const [recado, setRecado] = useState('');
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
-  const [numeroPedido, setNumeroPedido] = useState<number | null>(null);
+  const [numeroOrcamento, setNumeroOrcamento] = useState<number | null>(null);
 
   useEffect(() => {
     async function carregar() {
@@ -186,7 +186,7 @@ function MontarPedido({ id }: { id: string }) {
       setErro('Não foi possível enviar. Tente de novo ou fale com a loja pelo WhatsApp.');
       return;
     }
-    setNumeroPedido(data);
+    setNumeroOrcamento(data);
     window.scrollTo(0, 0);
   }
 
@@ -213,17 +213,17 @@ function MontarPedido({ id }: { id: string }) {
     );
   }
 
-  if (numeroPedido !== null) {
+  if (numeroOrcamento !== null) {
     const itens = escolhas
       .map((x) => `${x.quantidade}x ${x.peca.codigo ? `Cód. ${x.peca.codigo} - ` : ''}${x.peca.nome}`)
       .join('\n');
-    const texto = `Olá, CIAL ${unidade}! Fiz o pedido de orçamento nº ${numeroPedido} pelo catálogo.\n\n${nomeDaMaquina}\n${itens}\n\nNome: ${nome.trim()}`;
+    const texto = `Olá, CIAL ${unidade}! Solicitei o orçamento nº ${numeroOrcamento} pelo catálogo.\n\n${nomeDaMaquina}\n${itens}\n\nNome: ${nome.trim()}`;
     return (
       <div className="bg-white border border-slate-200 rounded-xl p-6 text-center">
         <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
-        <h2 className="text-xl font-bold mt-3">Pedido nº {numeroPedido} enviado</h2>
+        <h2 className="text-xl font-bold mt-3">Orçamento nº {numeroOrcamento} solicitado</h2>
         <p className="text-slate-600 mt-1">
-          A loja vai conferir o estoque e responder no seu WhatsApp com o orçamento.
+          A loja vai conferir o estoque e responder no seu WhatsApp com os valores. Nada é comprado agora.
         </p>
         <a
           href={`https://wa.me/${WHATSAPP_DA_LOJA}?text=${encodeURIComponent(texto)}`}
@@ -234,8 +234,8 @@ function MontarPedido({ id }: { id: string }) {
           <Phone className="w-4 h-4" />
           Avisar a loja no WhatsApp
         </a>
-        <Link href="/pedido" className="block mt-4 text-sm font-medium text-slate-600">
-          Pedir peças de outra máquina
+        <Link href="/solicitar-orcamento" className="block mt-4 text-sm font-medium text-slate-600">
+          Solicitar para outra máquina
         </Link>
       </div>
     );
@@ -244,7 +244,7 @@ function MontarPedido({ id }: { id: string }) {
   return (
     <>
       <Link
-        href="/pedido"
+        href="/solicitar-orcamento"
         className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-orange-600 mb-4"
       >
         <ArrowLeft className="w-4 h-4" />
@@ -316,11 +316,11 @@ function MontarPedido({ id }: { id: string }) {
 
       {escolhas.length > 0 && (
         <form
-          id="pedido"
+          id="solicitacao"
           onSubmit={enviar}
           className="mt-6 bg-white border border-slate-200 rounded-xl p-4 space-y-4"
         >
-          <h3 className="text-lg font-bold">Seu pedido</h3>
+          <h3 className="text-lg font-bold">Peças para o orçamento</h3>
           <ul className="divide-y divide-slate-100">
             {escolhas.map((x) => (
               <li key={x.peca.id} className="flex items-center justify-between gap-3 py-2">
@@ -392,40 +392,40 @@ function MontarPedido({ id }: { id: string }) {
             className="w-full inline-flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white font-semibold px-4 py-3 rounded-lg"
           >
             <Send className="w-4 h-4" />
-            {enviando ? 'Enviando...' : 'Enviar pedido para a loja'}
+            {enviando ? 'Enviando...' : 'Solicitar orçamento'}
           </button>
         </form>
       )}
 
       {escolhas.length > 0 && (
         <a
-          href="#pedido"
+          href="#solicitacao"
           className="fixed bottom-4 right-4 bg-slate-900 text-white font-semibold text-sm px-4 py-3 rounded-lg shadow-lg"
         >
-          Ver pedido ({escolhas.reduce((soma, x) => soma + x.quantidade, 0)})
+          Ver peças ({escolhas.reduce((soma, x) => soma + x.quantidade, 0)})
         </a>
       )}
     </>
   );
 }
 
-function PedidoConteudo() {
+function SolicitarConteudo() {
   const id = useSearchParams().get('id');
-  return id ? <MontarPedido key={id} id={id} /> : <EscolherMaquina />;
+  return id ? <MontarSolicitacao key={id} id={id} /> : <EscolherMaquina />;
 }
 
-export default function PedidoPage() {
+export default function SolicitarOrcamentoPage() {
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 pb-24">
       <header className="bg-orange-600 text-white">
         <div className="max-w-3xl mx-auto px-4 py-5 flex items-center gap-3">
           <Logo />
-          <h1 className="text-xl font-bold tracking-tight">Pedido de Peças</h1>
+          <h1 className="text-xl font-bold tracking-tight">Orçamento de Peças</h1>
         </div>
       </header>
       <div className="max-w-3xl mx-auto px-4 py-6">
         <Suspense fallback={<p className="text-slate-500 text-center py-12">Carregando...</p>}>
-          <PedidoConteudo />
+          <SolicitarConteudo />
         </Suspense>
       </div>
     </main>
