@@ -10,6 +10,7 @@ import {
   agruparPorMarca,
   agruparPorTipo,
   buscarMaquinas,
+  fotoDoTipo,
   linkDoCatalogo,
   logoDaMarca,
 } from '@/lib/catalogo';
@@ -75,9 +76,7 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
     );
   }
 
-  // A foto do tipo é a da primeira máquina dele que tiver foto, já dentro da marca escolhida
-  const fotoDoTipo = (t: Grupo) => t.maquinas.find((m) => m.foto_capa_url)?.foto_capa_url;
-  const tiposComFoto = tipos.some(fotoDoTipo);
+  const tiposComFoto = tipos.some((t) => fotoDoTipo(t));
 
   function opcaoDeTipo(t?: Grupo) {
     const nome = t?.nome ?? 'Todos';
