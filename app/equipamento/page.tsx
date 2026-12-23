@@ -7,6 +7,7 @@ import CampoQuantidade from '@/components/CampoQuantidade';
 import Logo from '@/components/Logo';
 import SalvarOrcamento from '@/components/SalvarOrcamento';
 import { supabase } from '@/lib/supabase';
+import LevarParaOficina from '@/components/LevarParaOficina';
 import {
   ArrowLeft,
   Search,
@@ -812,6 +813,10 @@ function EquipamentoConteudo() {
                   <Phone className="w-4 h-4" />
                   Enviar orçamento completo no WhatsApp
                 </a>
+                <LevarParaOficina
+                  equipamento={equipamento}
+                  itens={itensOrcamento.map((i) => ({ pecaId: i.peca.id, quantidade: i.quantidade }))}
+                />
               </div>
             )}
           </div>
