@@ -3,6 +3,8 @@
 import { Suspense, useEffect, useMemo, useState, MouseEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import CampoQuantidade from '@/components/CampoQuantidade';
+import Logo from '@/components/Logo';
 import SalvarOrcamento from '@/components/SalvarOrcamento';
 import { supabase } from '@/lib/supabase';
 import LevarParaOficina from '@/components/LevarParaOficina';
@@ -10,11 +12,9 @@ import {
   ArrowLeft,
   Search,
   Phone,
-  Wrench,
   Layers,
   ShoppingCart,
   Plus,
-  Minus,
   Trash2,
   X,
   Check,
@@ -47,6 +47,7 @@ interface Peca {
   imagem_url?: string | null;
   sku_infopoint?: string | null;
   preco_referencia?: number | null;
+  estoque_cache?: number | null;
 }
 
 interface Hotspot {
@@ -65,7 +66,7 @@ interface ItemOrcamento {
 }
 
 const COLUNAS_PECA =
-  'id, marca, codigo_fabricante, nome, numero_item, imagem_url, sku_infopoint, preco_referencia';
+  'id, marca, codigo_fabricante, nome, numero_item, imagem_url, sku_infopoint, preco_referencia, estoque_cache';
 
 function formatarMoeda(valor: number) {
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -251,14 +252,10 @@ function EquipamentoConteudo() {
     mostrarAviso(`Incluído: ${peca.codigo_fabricante} - ${peca.nome}`);
   }
 
-  function alterarQuantidade(pecaId: string, delta: number) {
+  function alterarQuantidade(pecaId: string, quantidade: number) {
     setItensOrcamento((prev) =>
       prev
-        .map((item) =>
-          item.peca.id === pecaId
-            ? { ...item, quantidade: item.quantidade + delta }
-            : item
-        )
+        .map((item) => (item.peca.id === pecaId ? { ...item, quantidade } : item))
         .filter((item) => item.quantidade > 0)
     );
   }
@@ -348,9 +345,9 @@ function EquipamentoConteudo() {
       <header className="bg-orange-600 text-white shadow-sm">
         <div className="max-w-6xl mx-auto px-4 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Wrench className="w-7 h-7" />
+            <Logo />
             <div>
-              <h1 className="text-xl font-bold tracking-tight">CIAL — Catálogo de Peças</h1>
+              <h1 className="text-xl font-bold tracking-tight">Catálogo de Peças</h1>
               <p className="text-orange-100 text-xs">
                 Taguatinga • Planaltina • Núcleo Bandeirante • Distribuidora
               </p>
@@ -582,6 +579,10 @@ function EquipamentoConteudo() {
                       <th className="py-2 pr-4 font-semibold text-right whitespace-nowrap">
                         Preço
                       </th>
+                      <th className="hidden sm:table-cell py-2 pr-4 font-semibold text-right whitespace-nowrap">
+                        Estoque
+                        <span className="block text-[11px] font-normal">matriz</span>
+                      </th>
                       <th className="py-2 font-semibold text-right whitespace-nowrap">
                         Orçamento
                       </th>
@@ -592,6 +593,14 @@ function EquipamentoConteudo() {
                       const qtd = quantidadeNoOrcamento(p.id);
                       const temPreco =
                         typeof p.preco_referencia === 'number' && p.preco_referencia > 0;
+                      // Sem código da Infopoint o banco guarda 0, mas o estoque é desconhecido
+                      const estoque = p.sku_infopoint ? (p.estoque_cache ?? null) : null;
+                      const corDoEstoque =
+                        estoque === null
+                          ? 'text-slate-500'
+                          : estoque > 0
+                            ? 'text-emerald-700'
+                            : 'text-red-700';
                       const numPeca = numeroPorPeca[p.id] || p.numero_item || '—';
                       return (
                         <tr key={p.id} className="border-b border-slate-100 hover:bg-slate-50">
@@ -621,10 +630,19 @@ function EquipamentoConteudo() {
                             >
                               {p.codigo_fabricante}
                             </button>
+                            {/* No celular a coluna do estoque ficaria fora da tela */}
+                            <div className={`sm:hidden mt-1 text-xs font-semibold ${corDoEstoque}`}>
+                              Estoque matriz: {estoque ?? '—'}
+                            </div>
                           </td>
                           <td className="py-2.5 pr-4 text-slate-800">{p.nome}</td>
                           <td className="py-2.5 pr-4 text-right text-xs font-medium text-slate-700 whitespace-nowrap">
                             {temPreco ? formatarMoeda(p.preco_referencia!) : 'Sob consulta'}
+                          </td>
+                          <td
+                            className={`hidden sm:table-cell py-2.5 pr-4 text-right font-semibold whitespace-nowrap ${corDoEstoque}`}
+                          >
+                            {estoque ?? <span title="Peça não encontrada na Infopoint">—</span>}
                           </td>
                           <td className="py-2.5 text-right whitespace-nowrap">
                             <button
@@ -746,21 +764,11 @@ function EquipamentoConteudo() {
                         </div>
 
                         <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                          <div className="inline-flex items-center border border-slate-200 rounded-lg">
-                            <button
-                              onClick={() => alterarQuantidade(peca.id, -1)}
-                              className="px-2 py-1 hover:bg-slate-100 text-slate-700"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <span className="px-3 text-sm font-semibold">{quantidade}</span>
-                            <button
-                              onClick={() => alterarQuantidade(peca.id, 1)}
-                              className="px-2 py-1 hover:bg-slate-100 text-slate-700"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                          <CampoQuantidade
+                            nome={peca.nome}
+                            quantidade={quantidade}
+                            aoMudar={(nova) => alterarQuantidade(peca.id, nova)}
+                          />
 
                           <div className="text-right text-xs">
                             <div className="text-slate-500">

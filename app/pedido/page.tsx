@@ -3,7 +3,9 @@
 import { FormEvent, Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowLeft, CheckCircle2, ChevronRight, Minus, Phone, Plus, Send, Wrench } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, Phone, Plus, Send } from 'lucide-react';
+import CampoQuantidade from '@/components/CampoQuantidade';
+import Logo from '@/components/Logo';
 import { UNIDADES, WHATSAPP_DA_LOJA, numeroWhatsApp } from '@/lib/orcamento';
 import { supabase } from '@/lib/supabase';
 
@@ -151,14 +153,12 @@ function MontarPedido({ id }: { id: string }) {
   const quantidadeDe = (pecaId: string) =>
     escolhas.find((e) => e.peca.id === pecaId)?.quantidade ?? 0;
 
-  function mudar(peca: Peca, numero: string, delta: number) {
+  function mudar(peca: Peca, numero: string, quantidade: number) {
     setEscolhas((atuais) => {
       if (!atuais.some((e) => e.peca.id === peca.id))
-        return delta > 0 ? [...atuais, { peca, numero, quantidade: 1 }] : atuais;
+        return [...atuais, { peca, numero, quantidade }];
       return atuais
-        .map((e) =>
-          e.peca.id === peca.id ? { ...e, quantidade: Math.min(999, e.quantidade + delta) } : e
-        )
+        .map((e) => (e.peca.id === peca.id ? { ...e, quantidade } : e))
         .filter((e) => e.quantidade > 0);
     });
   }
@@ -205,25 +205,11 @@ function MontarPedido({ id }: { id: string }) {
         </button>
       );
     return (
-      <span className="inline-flex items-center border border-slate-300 rounded-lg bg-white">
-        <button
-          type="button"
-          onClick={() => mudar(peca, numero, -1)}
-          aria-label={`Tirar uma unidade de ${peca.nome}`}
-          className="p-2.5"
-        >
-          <Minus className="w-4 h-4" />
-        </button>
-        <span className="min-w-[1.75rem] text-center font-semibold">{qtd}</span>
-        <button
-          type="button"
-          onClick={() => mudar(peca, numero, 1)}
-          aria-label={`Mais uma unidade de ${peca.nome}`}
-          className="p-2.5"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
-      </span>
+      <CampoQuantidade
+        nome={peca.nome}
+        quantidade={qtd}
+        aoMudar={(nova) => mudar(peca, numero, nova)}
+      />
     );
   }
 
@@ -433,8 +419,8 @@ export default function PedidoPage() {
     <main className="min-h-screen bg-slate-50 text-slate-900 pb-24">
       <header className="bg-orange-600 text-white">
         <div className="max-w-3xl mx-auto px-4 py-5 flex items-center gap-3">
-          <Wrench className="w-7 h-7 shrink-0" />
-          <h1 className="text-xl font-bold tracking-tight">CIAL — Pedido de Peças</h1>
+          <Logo />
+          <h1 className="text-xl font-bold tracking-tight">Pedido de Peças</h1>
         </div>
       </header>
       <div className="max-w-3xl mx-auto px-4 py-6">

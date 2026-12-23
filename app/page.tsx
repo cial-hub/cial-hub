@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import Logo from '@/components/Logo';
 import { supabase } from '@/lib/supabase';
 import { Search, Wrench, Phone, Layers, ChevronRight, ClipboardList } from 'lucide-react';
 
@@ -49,9 +50,9 @@ export default function Home() {
       <header className="bg-orange-600 text-white shadow-sm">
         <div className="max-w-5xl mx-auto px-4 py-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-3">
-            <Wrench className="w-8 h-8" />
+            <Logo />
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">CIAL — Catálogo de Peças</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Catálogo de Peças</h1>
               <p className="text-orange-100 text-sm">
                 Taguatinga • Planaltina • Núcleo Bandeirante • Distribuidora
               </p>
