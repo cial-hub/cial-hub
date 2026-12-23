@@ -8,9 +8,8 @@ import { EQUIPE, LOJAS, LojaContext } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
 import Logo from '@/components/Logo';
 
-// Abrem sem a senha da loja; cada uma tem a própria proteção no banco.
-// /pedido é a página do cliente e só usa as funções pedido_*.
-const CAMINHOS_SEM_SENHA = ['/redefinir-senha', '/pedido'];
+// Abrem sem a senha da loja; cada uma tem a própria proteção no banco
+const CAMINHOS_SEM_SENHA = ['/pedido', '/redefinir-senha'];
 
 const CHAVE_LOJA = 'cial-loja';
 

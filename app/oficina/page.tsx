@@ -3,7 +3,8 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowLeft, Wrench } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
+import Logo from '@/components/Logo';
 import ListaDeOrdens from '@/components/oficina/ListaDeOrdens';
 import DetalheDaOrdem from '@/components/oficina/DetalheDaOrdem';
 import { useLoja } from '@/lib/lojas';
@@ -15,9 +16,9 @@ function OficinaConteudo() {
     <main className="min-h-screen bg-slate-50 text-slate-900 pb-16">
       <header className="bg-orange-600 text-white shadow-sm">
         <div className="max-w-5xl mx-auto px-4 py-5 flex items-center gap-3">
-          <Wrench className="w-7 h-7 shrink-0" />
+          <Logo />
           <div>
-            <h1 className="text-xl font-bold tracking-tight">CIAL — Oficina</h1>
+            <h1 className="text-xl font-bold tracking-tight">Oficina</h1>
             <p className="text-orange-100 text-xs">Ordens de serviço e orçamento de peças</p>
           </div>
         </div>
