@@ -17,12 +17,8 @@ export function nomeDoPdf(o: Orcamento) {
   return `orcamento-cial-${o.numero}.pdf`;
 }
 
-export function gerarPdf(o: Orcamento, exibicao: ExibicaoDePreco) {
-  const soTotal = exibicao === 'so_total';
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+function cabecalho(doc: jsPDF, o: Orcamento, titulo: string, dados: [string, string | null][]) {
   const largura = doc.internal.pageSize.getWidth();
-  const altura = doc.internal.pageSize.getHeight();
-
   doc.setFillColor(...LARANJA);
   doc.rect(0, 0, largura, 26, 'F');
   doc.setTextColor(255);
@@ -31,23 +27,48 @@ export function gerarPdf(o: Orcamento, exibicao: ExibicaoDePreco) {
   doc.setFont('helvetica', 'normal').setFontSize(10);
   doc.text(`Unidade ${o.unidade}`, MARGEM, 20);
   doc.setFont('helvetica', 'bold').setFontSize(14);
-  doc.text(`Orçamento nº ${o.numero}`, largura - MARGEM, 13, { align: 'right' });
+  doc.text(titulo, largura - MARGEM, 13, { align: 'right' });
   doc.setFont('helvetica', 'normal').setFontSize(10);
   doc.text(formatarData(new Date().toISOString()), largura - MARGEM, 20, { align: 'right' });
 
   doc.setTextColor(30).setFontSize(11);
   let y = 36;
-  const dados = [
-    ['Cliente', o.cliente_nome],
-    ['WhatsApp', o.cliente_whatsapp],
-    ['Máquina', o.equipamento],
-  ].filter((d): d is [string, string] => Boolean(d[1]));
   for (const [rotulo, valor] of dados) {
+    if (!valor) continue;
     doc.setFont('helvetica', 'bold').text(`${rotulo}:`, MARGEM, y);
     const linhas = doc.setFont('helvetica', 'normal').splitTextToSize(valor, largura - MARGEM * 2 - 24);
     doc.text(linhas, MARGEM + 24, y);
     y += 6 * linhas.length;
   }
+  return y;
+}
+
+function rodape(doc: jsPDF, texto: string) {
+  const largura = doc.internal.pageSize.getWidth();
+  const altura = doc.internal.pageSize.getHeight();
+  const paginas = doc.getNumberOfPages();
+  doc.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(100);
+  for (let p = 1; p <= paginas; p++) {
+    doc.setPage(p);
+    doc.text(texto, MARGEM, altura - 9);
+    doc.text(`Página ${p} de ${paginas}`, largura - MARGEM, altura - 9, { align: 'right' });
+  }
+}
+
+function fimDaTabela(doc: jsPDF) {
+  return (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+}
+
+export function gerarPdf(o: Orcamento, exibicao: ExibicaoDePreco) {
+  const soTotal = exibicao === 'so_total';
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const largura = doc.internal.pageSize.getWidth();
+  const altura = doc.internal.pageSize.getHeight();
+  let y = cabecalho(doc, o, `Orçamento nº ${o.numero}`, [
+    ['Cliente', o.cliente_nome],
+    ['WhatsApp', o.cliente_whatsapp],
+    ['Máquina', o.equipamento],
+  ]);
 
   autoTable(doc, {
     startY: y + 2,
@@ -94,7 +115,7 @@ export function gerarPdf(o: Orcamento, exibicao: ExibicaoDePreco) {
   const observacoes = o.observacoes
     ? doc.setFontSize(10).splitTextToSize(`Observações: ${o.observacoes}`, largura - MARGEM * 2)
     : [];
-  y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10;
+  y = fimDaTabela(doc) + 10;
   if (y + 14 + observacoes.length * 5 > altura - 18) {
     doc.addPage();
     y = 20;
@@ -110,12 +131,62 @@ export function gerarPdf(o: Orcamento, exibicao: ExibicaoDePreco) {
   }
   if (observacoes.length) doc.text(observacoes, MARGEM, y + 10);
 
-  const paginas = doc.getNumberOfPages();
-  doc.setFontSize(8.5).setTextColor(100);
-  for (let p = 1; p <= paginas; p++) {
-    doc.setPage(p);
-    doc.text('CIAL: Taguatinga, Planaltina, Núcleo Bandeirante e Distribuidora', MARGEM, altura - 9);
-    doc.text(`Página ${p} de ${paginas}`, largura - MARGEM, altura - 9, { align: 'right' });
+  rodape(doc, 'CIAL: Taguatinga, Planaltina, Núcleo Bandeirante e Distribuidora');
+  return doc;
+}
+
+// Folha interna para levar à prateleira antes da proposta. Traz o código do fabricante e o
+// estoque do sistema, por isso não deve ir para o cliente. Não mostra preço.
+export function gerarFolhaDeConferencia(o: Orcamento) {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const largura = doc.internal.pageSize.getWidth();
+  const altura = doc.internal.pageSize.getHeight();
+  let y = cabecalho(doc, o, `Conferência física - nº ${o.numero}`, [
+    ['Cliente', o.cliente_nome],
+    ['Máquina', o.equipamento],
+    ['Recado', o.peca_nao_encontrada],
+  ]);
+
+  autoTable(doc, {
+    startY: y + 2,
+    margin: { left: MARGEM, right: MARGEM, bottom: 18 },
+    head: [['Interno', 'Fabricante', 'Peça', 'Nº des.', 'Sistema*', 'Pedido', 'Tem', 'Observação']],
+    body: o.orcamento_itens.map((i) => [
+      i.pecas?.sku_infopoint ?? '-',
+      i.codigo,
+      i.nome,
+      i.numero_desenho ?? '-',
+      i.pecas?.sku_infopoint ? String(i.pecas.estoque_cache ?? 0) : '-',
+      String(i.quantidade),
+      '',
+      '',
+    ]),
+    theme: 'grid',
+    rowPageBreak: 'avoid',
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: 2, textColor: 30, minCellHeight: 11, valign: 'middle', lineColor: 150 },
+    headStyles: { fillColor: LARANJA, textColor: 255 },
+    columnStyles: {
+      0: { cellWidth: 16 },
+      1: { cellWidth: 28 },
+      3: { cellWidth: 15, halign: 'center' },
+      4: { cellWidth: 18, halign: 'center' },
+      5: { cellWidth: 16, halign: 'center', fontStyle: 'bold', fontSize: 11 },
+      6: { cellWidth: 14 },
+      7: { cellWidth: 32 },
+    },
+  });
+
+  y = fimDaTabela(doc) + 6;
+  if (y + 24 > altura - 18) {
+    doc.addPage();
+    y = 20;
   }
+  doc.setTextColor(80).setFont('helvetica', 'normal').setFontSize(9);
+  doc.text('* Estoque da matriz na Infopoint, só como referência. Escreva em "Tem" o que está na prateleira.', MARGEM, y);
+  doc.setTextColor(30).setFontSize(11);
+  doc.text('Conferido por: ______________________________', MARGEM, y + 16);
+  doc.text('Data: ____/____/______', largura - MARGEM, y + 16, { align: 'right' });
+
+  rodape(doc, 'Uso interno. Não enviar ao cliente.');
   return doc;
 }
