@@ -152,11 +152,20 @@ export function gerarFolhaDeConferencia(o: Orcamento) {
     ['Recado', o.peca_nao_encontrada],
   ]);
 
+  // Na ordem das prateleiras, para a pessoa não ir e voltar; sem endereço, no fim
+  const itens = [...o.orcamento_itens].sort((a, b) => {
+    const x = a.pecas?.endereco_estoque;
+    const z = b.pecas?.endereco_estoque;
+    if (!x || !z) return x ? -1 : z ? 1 : 0;
+    return x.localeCompare(z, 'pt-BR', { numeric: true });
+  });
+
   autoTable(doc, {
     startY: y + 2,
     margin: { left: MARGEM, right: MARGEM, bottom: 18 },
-    head: [['Interno', 'Fabricante', 'Peça', 'Nº des.', 'Sistema*', 'Pedido', 'Tem', 'Observação']],
-    body: o.orcamento_itens.map((i) => [
+    head: [['Endereço*', 'Interno', 'Fabricante', 'Peça', 'Nº des.', 'Sistema*', 'Pedido', 'Tem', 'Observação']],
+    body: itens.map((i) => [
+      i.pecas?.endereco_estoque ?? '-',
       i.pecas?.sku_infopoint ?? '-',
       i.codigo,
       i.nome,
@@ -171,13 +180,14 @@ export function gerarFolhaDeConferencia(o: Orcamento) {
     styles: { font: 'helvetica', fontSize: 9, cellPadding: 2, textColor: 30, minCellHeight: 11, valign: 'middle', lineColor: 150 },
     headStyles: { fillColor: LARANJA, textColor: 255 },
     columnStyles: {
-      0: { cellWidth: 16 },
-      1: { cellWidth: 28 },
-      3: { cellWidth: 15, halign: 'center' },
-      4: { cellWidth: 18, halign: 'center' },
-      5: { cellWidth: 16, halign: 'center', fontStyle: 'bold', fontSize: 11 },
-      6: { cellWidth: 14 },
-      7: { cellWidth: 32 },
+      0: { cellWidth: 26, fontStyle: 'bold' },
+      1: { cellWidth: 15 },
+      2: { cellWidth: 27 },
+      4: { cellWidth: 14, halign: 'center' },
+      5: { cellWidth: 17, halign: 'center' },
+      6: { cellWidth: 15, halign: 'center', fontStyle: 'bold', fontSize: 11 },
+      7: { cellWidth: 13 },
+      8: { cellWidth: 23 },
     },
   });
 
@@ -187,7 +197,7 @@ export function gerarFolhaDeConferencia(o: Orcamento) {
     y = 20;
   }
   doc.setTextColor(80).setFont('helvetica', 'normal').setFontSize(9);
-  doc.text('* Estoque da matriz na Infopoint, só como referência. Escreva em "Tem" o que está na prateleira.', MARGEM, y);
+  doc.text('* Endereço e estoque da matriz na Infopoint, só como referência. Escreva em "Tem" o que está na prateleira.', MARGEM, y);
   doc.setTextColor(30).setFontSize(11);
   doc.text('Conferido por: ______________________________', MARGEM, y + 16);
   doc.text('Data: ____/____/______', largura - MARGEM, y + 16, { align: 'right' });
