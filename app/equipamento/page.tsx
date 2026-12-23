@@ -89,6 +89,7 @@ function EquipamentoConteudo() {
   const [pecaParaMapear, setPecaParaMapear] = useState('');
   const [labelParaMapear, setLabelParaMapear] = useState('');
   const [avisoToast, setAvisoToast] = useState('');
+  const [lista, setLista] = useState<Equipamento[]>([]);
 
   function mostrarAviso(msg: string) {
     setAvisoToast(msg);
@@ -97,7 +98,19 @@ function EquipamentoConteudo() {
 
   useEffect(() => {
     async function carregarDados() {
-      if (!supabase || !id) {
+      if (!supabase) {
+        setCarregando(false);
+        return;
+      }
+
+      // Link sem ?id= : busca os equipamentos para a pessoa escolher
+      if (!id) {
+        const { data: todos } = await supabase
+          .from('equipamentos')
+          .select('*')
+          .eq('ativo', true)
+          .order('marca', { ascending: true });
+        if (todos) setLista(todos);
         setCarregando(false);
         return;
       }
@@ -321,6 +334,24 @@ function EquipamentoConteudo() {
 
         {carregando ? (
           <p className="text-slate-500 text-center py-12">Carregando vistas e peças...</p>
+        ) : !id && lista.length > 0 ? (
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+            <h2 className="text-lg font-bold text-slate-900 mb-3">Escolha o equipamento</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {lista.map((item) => (
+                <Link
+                  key={item.id}
+                  href={`/equipamento?id=${item.id}`}
+                  className="border border-slate-200 rounded-lg p-3 hover:border-orange-300"
+                >
+                  <div className="text-xs font-semibold uppercase text-orange-600">
+                    {item.marca} • {item.categoria}
+                  </div>
+                  <div className="font-bold text-slate-900">{item.modelo}</div>
+                </Link>
+              ))}
+            </div>
+          </div>
         ) : !equipamento ? (
           <div className="bg-white rounded-xl border border-slate-200 p-8 text-center">
             <p className="text-slate-600">Equipamento não encontrado.</p>
