@@ -28,7 +28,8 @@ export default function LevarParaOficina({
   // Vem no endereço quando o catálogo foi aberto a partir de uma OS
   const osDoEndereco = useSearchParams().get('os') || '';
   const [numero, setNumero] = useState('');
-  const [cliente, setCliente] = useState('');
+  // null: a pessoa não mexeu no nome, vale o que já está na OS
+  const [clienteDigitado, setClienteDigitado] = useState<string | null>(null);
   const [busca, setBusca] = useState<{ numero: string; ordem: Ordem | null } | null>(null);
   const [tentativa, setTentativa] = useState(0);
   const [enviando, setEnviando] = useState(false);
@@ -83,6 +84,7 @@ export default function LevarParaOficina({
   const nova = resposta !== null && resposta.ordem === null;
   const ordem = resposta?.ordem?.situacao === 'aberta' ? resposta.ordem : undefined;
   const jaLancada = resposta?.ordem?.situacao === 'lancada' ? resposta.ordem : undefined;
+  const cliente = clienteDigitado ?? ordem?.cliente_nome ?? '';
   const maquinaDiferente =
     ordem !== undefined &&
     (ordem.modelo
@@ -114,7 +116,9 @@ export default function LevarParaOficina({
     } else if (ordem) {
       const completar = {
         ...(!ordem.modelo && !maquinaDiferente ? daTela : {}),
-        ...(!ordem.cliente_nome && cliente.trim() ? { cliente_nome: cliente.trim() } : {}),
+        ...(cliente.trim() !== (ordem.cliente_nome ?? '')
+          ? { cliente_nome: cliente.trim() || null }
+          : {}),
       };
       if (Object.keys(completar).length > 0) {
         const { error } = await supabase.from('ordens_servico').update(completar).eq('id', id);
@@ -149,9 +153,6 @@ export default function LevarParaOficina({
           <span className="block text-sm font-semibold text-orange-700">
             {descreverMaquina(ordem)}
           </span>
-          {ordem.cliente_nome && (
-            <span className="block text-sm text-slate-600">{ordem.cliente_nome}</span>
-          )}
         </p>
       ) : (
         <label className="block text-sm font-semibold text-slate-900">
@@ -164,6 +165,7 @@ export default function LevarParaOficina({
             value={numero}
             onChange={(e) => {
               setErro('');
+              setClienteDigitado(null);
               setNumero(e.target.value.replace(/\D/g, ''));
             }}
             className="mt-1 w-full text-lg font-bold bg-white border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-orange-500"
@@ -199,13 +201,13 @@ export default function LevarParaOficina({
           </p>
         )}
       </div>
-      {(nova || (ordem && !ordem.cliente_nome)) && (
+      {(nova || ordem) && (
         <label className="block text-xs font-medium text-slate-700">
-          Primeiro nome do cliente (opcional)
+          Nome do cliente (opcional)
           <input
             autoComplete="off"
             value={cliente}
-            onChange={(e) => setCliente(e.target.value)}
+            onChange={(e) => setClienteDigitado(e.target.value)}
             className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
           />
         </label>
