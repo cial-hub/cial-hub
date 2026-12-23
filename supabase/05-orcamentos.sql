@@ -41,6 +41,15 @@ revoke all on function public.orcamentos_marcar_atualizacao() from public, anon,
 create trigger orcamentos_atualizado before update on public.orcamentos
   for each row execute function public.orcamentos_marcar_atualizacao();
 
+-- Preço que vale para vender. As peças antigas ainda não ligadas à Infopoint estão com um
+-- R$ 1,00 provisório: nelas o preço fica em branco, para o vendedor preencher.
+create function public.orcamento_preco_do_cadastro(p public.pecas) returns numeric
+language sql immutable set search_path = ''
+as $$ select case when p.sku_infopoint is null and p.preco_referencia = 1 then null
+              else nullif(p.preco_referencia, 0) end $$;
+revoke all on function public.orcamento_preco_do_cadastro(public.pecas) from public, anon;
+grant execute on function public.orcamento_preco_do_cadastro(public.pecas) to authenticated;
+
 -- O vendedor pode subir o preço, nunca vender abaixo do cadastro (Infopoint)
 create function public.orcamento_itens_conferir_preco() returns trigger
 language plpgsql set search_path = ''
@@ -48,7 +57,7 @@ as $$
 declare
   minimo numeric;
 begin
-  select nullif(preco_referencia, 0) into minimo from public.pecas where id = new.peca_id;
+  select public.orcamento_preco_do_cadastro(p) into minimo from public.pecas p where p.id = new.peca_id;
   if minimo is not null and coalesce(new.preco_unitario_cotado, 0) < minimo then
     raise exception 'O preço não pode ser menor que o do cadastro' using errcode = 'check_violation';
   end if;
@@ -88,7 +97,7 @@ begin
     (orcamento_id, peca_id, ordem, quantidade, numero_desenho, codigo, nome, preco_unitario_cotado)
   select p_orcamento, p.id, i.posicao, (i.item ->> 'quantidade')::integer,
          left(i.item ->> 'numero_desenho', 30), p.codigo_fabricante, p.nome,
-         nullif(p.preco_referencia, 0)
+         public.orcamento_preco_do_cadastro(p)
   from jsonb_array_elements(p_itens) with ordinality as i (item, posicao)
   join public.pecas p on p.id = (i.item ->> 'peca_id')::uuid;
 

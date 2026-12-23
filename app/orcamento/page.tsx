@@ -196,11 +196,6 @@ function LinhaItem({
             : '—'}
         </div>
       </div>
-      {lerPreco(preco) === 1 && !bloqueado && (
-        <p className="text-xs text-amber-800 mt-2">
-          Preço de R$ 1,00: confira, pode ser um valor provisório do cadastro.
-        </p>
-      )}
       {abaixoDoMinimo && !bloqueado && (
         <button
           onClick={() => {

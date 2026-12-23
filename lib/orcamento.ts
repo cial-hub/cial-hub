@@ -65,8 +65,10 @@ export function totalDoOrcamento(itens: ItemSalvo[]) {
 }
 
 // Preço da Infopoint: o vendedor pode cobrar mais, nunca menos (o banco também recusa)
+// R$ 1,00 sem código da Infopoint é valor provisório do cadastro antigo: não conta como preço.
 export function precoMinimo(item: ItemSalvo) {
-  return item.pecas?.preco_referencia || null;
+  const preco = item.pecas?.preco_referencia || null;
+  return preco === 1 && !item.pecas?.sku_infopoint ? null : preco;
 }
 
 export function semPreco(item: ItemSalvo) {
