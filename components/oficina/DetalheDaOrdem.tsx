@@ -43,6 +43,19 @@ function numeroComVirgula(valor: number, casas = 0) {
   });
 }
 
+// A equipe prefere o código da Infopoint, que é mais curto. O da STIHL vem depois e é o
+// que sobra quando a peça ainda não está ligada à Infopoint.
+function codigosDoItem(item: Item) {
+  const codigos: { sistema: string; codigo: string }[] = [];
+  if (item.pecas?.sku_infopoint) {
+    codigos.push({ sistema: 'Infopoint', codigo: item.pecas.sku_infopoint });
+  }
+  if (item.codigo) {
+    codigos.push({ sistema: item.pecas ? 'STIHL' : 'Código', codigo: item.codigo });
+  }
+  return codigos;
+}
+
 export default function DetalheDaOrdem({ id }: { id: string }) {
   const router = useRouter();
   const [ordem, setOrdem] = useState<Ordem | null>(null);
@@ -184,9 +197,16 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
   const { id: _id, situacao: _situacao, ...dados } = ordem;
 
   function copiarLista() {
-    const linhas = itens.map((i) =>
-      [i.codigo ?? '', numeroComVirgula(i.quantidade), i.descricao].join('\t')
-    );
+    // Vai o primeiro código de cada peça; quando não é o da Infopoint, a linha avisa
+    const linhas = itens.map((i) => {
+      const [principal] = codigosDoItem(i);
+      const aviso = principal?.sistema === 'STIHL' ? ' (código STIHL)' : '';
+      return [
+        principal?.codigo ?? '',
+        numeroComVirgula(i.quantidade),
+        i.descricao + aviso,
+      ].join('\t');
+    });
     copiar(linhas.join('\n'), 'lista');
   }
 
@@ -317,17 +337,15 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
                 <div className="flex-1 min-w-[220px]">
                   <div className="font-medium">{i.descricao}</div>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
-                    {i.codigo && botaoCopiar(i.codigo, `codigo-${i.id}`, `código ${i.codigo}`)}
-                    {i.pecas?.sku_infopoint && (
-                      <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-                        Infopoint
-                        {botaoCopiar(
-                          i.pecas.sku_infopoint,
-                          `infopoint-${i.id}`,
-                          `código Infopoint ${i.pecas.sku_infopoint}`
-                        )}
+                    {codigosDoItem(i).map(({ sistema, codigo }) => (
+                      <span
+                        key={sistema}
+                        className="inline-flex items-center gap-1.5 text-xs text-slate-600"
+                      >
+                        {sistema}
+                        {botaoCopiar(codigo, `${sistema}-${i.id}`, `código ${sistema} ${codigo}`)}
                       </span>
-                    )}
+                    ))}
                   </div>
                 </div>
                 <label className="text-xs text-slate-600">

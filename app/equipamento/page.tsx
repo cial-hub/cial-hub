@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState, MouseEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import SalvarOrcamento from '@/components/SalvarOrcamento';
 import { supabase } from '@/lib/supabase';
 import LevarParaOficina from '@/components/LevarParaOficina';
 import {
@@ -319,11 +320,13 @@ function EquipamentoConteudo() {
       const unit = item.peca.preco_referencia ?? 0;
       const num = item.numero || item.peca.numero_item;
       const numTxt = num ? `[Nº ${num}] ` : '';
+      // Para fora da loja vai só o código interno, nunca o do fabricante
+      const codTxt = item.peca.sku_infopoint ? `Cód. ${item.peca.sku_infopoint} - ` : '';
       const precoTxt =
         unit > 0
           ? ` | Unit: ${formatarMoeda(unit)} | Sub: ${formatarMoeda(unit * item.quantidade)}`
           : ' | Valor: sob consulta';
-      return `${idx + 1}. ${item.quantidade}x ${numTxt}${item.peca.codigo_fabricante} - ${item.peca.nome}${precoTxt}`;
+      return `${idx + 1}. ${item.quantidade}x ${numTxt}${codTxt}${item.peca.nome}${precoTxt}`;
     });
 
     const totalTxt = possuiAlgumPreco
@@ -787,6 +790,12 @@ function EquipamentoConteudo() {
                     {possuiAlgumPreco ? formatarMoeda(valorTotalGeral) : 'Sob consulta'}
                   </span>
                 </div>
+                {equipamento && (
+                  <SalvarOrcamento
+                    equipamento={`${equipamento.marca} ${equipamento.modelo}`}
+                    itens={itensOrcamento}
+                  />
+                )}
                 <a
                   href={gerarLinkWhatsAppOrcamento()}
                   target="_blank"

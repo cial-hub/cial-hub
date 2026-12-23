@@ -59,10 +59,17 @@ export default function Home() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href="/oficina"
+              href="/orcamentos"
               className="inline-flex items-center justify-center gap-2 bg-orange-700 hover:bg-orange-800 text-white font-semibold px-4 py-2 rounded-lg text-sm transition"
             >
               <ClipboardList className="w-4 h-4" />
+              Orçamentos
+            </Link>
+            <Link
+              href="/oficina"
+              className="inline-flex items-center justify-center gap-2 bg-orange-700 hover:bg-orange-800 text-white font-semibold px-4 py-2 rounded-lg text-sm transition"
+            >
+              <Wrench className="w-4 h-4" />
               Oficina
             </Link>
             <a

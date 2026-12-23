@@ -8,9 +8,12 @@ import { BOTAO, CAMPO, formatarCodigo, formatarMoeda, lerNumero, limparBusca } f
 interface PecaEncontrada {
   id: string;
   codigo_fabricante: string;
+  sku_infopoint: string | null;
   nome: string;
   preco_referencia: number | null;
 }
+
+const COLUNAS_PECA = 'id, codigo_fabricante, sku_infopoint, nome, preco_referencia';
 
 // Duas formas de incluir: peça do catálogo (sem digitar código) ou item à mão,
 // para máquinas que ainda não estão no catálogo e para mão de obra.
@@ -35,20 +38,33 @@ export default function IncluirItem({
 
   useEffect(() => {
     setPecas(null);
-    if (termo.length < 3) return;
+    // O código da Infopoint é curto ("404"): procura por ele inteiro, com qualquer tamanho
+    const porInfopoint = /^\d+$/.test(termo);
+    const porTexto = termo.length >= 3;
+    if (!porInfopoint && !porTexto) return;
     let cancelado = false;
     const espera = setTimeout(async () => {
       if (!supabase) return;
-      const { data, error } = await supabase
-        .from('pecas')
-        .select('id, codigo_fabricante, nome, preco_referencia')
-        .or(`codigo_fabricante.ilike."%${formatarCodigo(termo)}%",nome.ilike."%${termo}%"`)
-        .order('codigo_fabricante')
-        .limit(20)
-        .returns<PecaEncontrada[]>();
+      const consultar = () => supabase!.from('pecas').select(COLUNAS_PECA);
+      const [infopoint, texto] = await Promise.all([
+        porInfopoint
+          ? consultar().eq('sku_infopoint', termo).returns<PecaEncontrada[]>()
+          : { data: [], error: null },
+        porTexto
+          ? consultar()
+              .or(`codigo_fabricante.ilike."%${formatarCodigo(termo)}%",nome.ilike."%${termo}%"`)
+              .order('codigo_fabricante')
+              .limit(20)
+              .returns<PecaEncontrada[]>()
+          : { data: [], error: null },
+      ]);
       if (cancelado) return;
-      setErro(error ? 'Não foi possível buscar as peças. Tente de novo.' : '');
-      setPecas(data);
+      const falhou = infopoint.error || texto.error;
+      setErro(falhou ? 'Não foi possível buscar as peças. Tente de novo.' : '');
+      if (falhou) return;
+      const exatas = infopoint.data ?? [];
+      const outras = (texto.data ?? []).filter((p) => !exatas.some((e) => e.id === p.id));
+      setPecas([...exatas, ...outras]);
     }, 300);
     return () => {
       cancelado = true;
@@ -103,7 +119,7 @@ export default function IncluirItem({
           aria-label="Buscar peça no catálogo"
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar no catálogo por código ou nome..."
+          placeholder="Código Infopoint, código STIHL ou nome..."
           className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-orange-500"
         />
       </div>
@@ -119,6 +135,7 @@ export default function IncluirItem({
             <li key={p.id} className="flex items-center gap-3 px-3 py-2">
               <div className="flex-1 min-w-0">
                 <div className="font-mono text-xs font-semibold text-orange-700">
+                  {p.sku_infopoint && `Infopoint ${p.sku_infopoint} • `}
                   {p.codigo_fabricante}
                 </div>
                 <div className="text-sm">{p.nome}</div>

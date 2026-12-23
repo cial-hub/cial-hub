@@ -1,0 +1,181 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeft, Check, ChevronRight, Link2, Search } from 'lucide-react';
+import {
+  Orcamento,
+  StatusOrcamento,
+  formatarData,
+  formatarMoeda,
+  situacaoDoOrcamento,
+  totalDoOrcamento,
+} from '@/lib/orcamento';
+import { supabase } from '@/lib/supabase';
+
+const FILTROS: { titulo: string; status: StatusOrcamento[] }[] = [
+  { titulo: 'Em andamento', status: ['pendente', 'enviado'] },
+  { titulo: 'Vendidos', status: ['vendido'] },
+  { titulo: 'Não venderam', status: ['nao_vendido'] },
+];
+const LIMITE = 200;
+
+export default function OrcamentosPage() {
+  const [orcamentos, setOrcamentos] = useState<Orcamento[]>([]);
+  const [filtro, setFiltro] = useState(0);
+  const [busca, setBusca] = useState('');
+  const [linkCopiado, setLinkCopiado] = useState(false);
+  const [situacao, setSituacao] = useState<'carregando' | 'pronto' | 'erro'>('carregando');
+
+  useEffect(() => {
+    let cancelado = false;
+    async function carregar() {
+      if (!supabase) return setSituacao('erro');
+      setSituacao('carregando');
+      const { data, error } = await supabase
+        .from('orcamentos')
+        .select('*, orcamento_itens(*)')
+        .in('status', FILTROS[filtro].status)
+        .order('created_at', { ascending: false })
+        .limit(LIMITE)
+        .returns<Orcamento[]>();
+      if (cancelado) return;
+      setOrcamentos(data ?? []);
+      setSituacao(error ? 'erro' : 'pronto');
+    }
+    carregar();
+    return () => {
+      cancelado = true;
+    };
+  }, [filtro]);
+
+  async function copiarLinkDoCliente() {
+    const link = `${window.location.origin}/pedido`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setLinkCopiado(true);
+      setTimeout(() => setLinkCopiado(false), 2500);
+    } catch {
+      window.open(link, '_blank', 'noopener');
+    }
+  }
+
+  const visiveis = useMemo(() => {
+    const termo = busca.toLowerCase().trim();
+    if (!termo) return orcamentos;
+    return orcamentos.filter((o) =>
+      `${o.numero} ${o.cliente_nome ?? ''} ${o.cliente_whatsapp ?? ''} ${o.equipamento ?? ''}`
+        .toLowerCase()
+        .includes(termo)
+    );
+  }, [orcamentos, busca]);
+
+  return (
+    <main className="min-h-screen bg-slate-50 text-slate-900 pb-16">
+      <header className="bg-orange-600 text-white shadow-sm">
+        <div className="max-w-5xl mx-auto px-4 py-5 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-xl font-bold tracking-tight">Orçamentos</h1>
+          <button
+            onClick={copiarLinkDoCliente}
+            className="inline-flex items-center gap-2 bg-white text-orange-700 hover:bg-orange-50 font-semibold px-4 py-2 rounded-lg text-sm transition"
+          >
+            {linkCopiado ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
+            {linkCopiado ? 'Link copiado' : 'Copiar link para o cliente'}
+          </button>
+        </div>
+      </header>
+
+      <section className="max-w-5xl mx-auto px-4 py-6">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-orange-600 mb-5"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Voltar para o catálogo
+        </Link>
+
+        <div className="flex flex-wrap gap-2 mb-4">
+          {FILTROS.map((f, i) => (
+            <button
+              key={f.titulo}
+              onClick={() => setFiltro(i)}
+              aria-pressed={i === filtro}
+              className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${
+                i === filtro
+                  ? 'bg-orange-600 text-white border-orange-600'
+                  : 'bg-white text-slate-700 border-slate-200 hover:border-orange-300'
+              }`}
+            >
+              {f.titulo}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative mb-4">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+          <input
+            type="text"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            aria-label="Buscar orçamento"
+            placeholder="Buscar por número, cliente ou máquina..."
+            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+          />
+        </div>
+
+        {situacao === 'carregando' ? (
+          <p className="text-slate-500 text-center py-12">Carregando orçamentos...</p>
+        ) : situacao === 'erro' ? (
+          <p role="alert" className="text-red-700 text-center py-12">
+            Não foi possível carregar os orçamentos. Confira a internet e abra a página de novo.
+          </p>
+        ) : visiveis.length === 0 ? (
+          <p className="text-slate-600 text-center py-12">
+            {busca ? 'Nenhum orçamento encontrado.' : 'Nenhum orçamento aqui ainda.'}
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {visiveis.map((o) => {
+              const { texto, cor } = situacaoDoOrcamento(o);
+              return (
+                <li key={o.id}>
+                  <Link
+                    href={`/orcamento?id=${o.id}`}
+                    className="bg-white border border-slate-200 hover:border-orange-300 rounded-xl p-4 flex items-center gap-3"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold">Nº {o.numero}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${cor}`}>
+                          {texto}
+                        </span>
+                        {o.origem === 'cliente' && (
+                          <span className="text-xs text-slate-500">pedido pelo cliente</span>
+                        )}
+                      </div>
+                      <div className="text-sm text-slate-800 mt-1 truncate">{o.cliente_nome}</div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        {[formatarData(o.created_at), o.unidade, o.equipamento]
+                          .filter(Boolean)
+                          .join(' • ')}
+                      </div>
+                    </div>
+                    <span className="font-semibold whitespace-nowrap">
+                      {formatarMoeda(totalDoOrcamento(o.orcamento_itens))}
+                    </span>
+                    <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {orcamentos.length === LIMITE && (
+          <p className="text-xs text-slate-500 text-center mt-4">
+            Mostrando os {LIMITE} orçamentos mais recentes.
+          </p>
+        )}
+      </section>
+    </main>
+  );
+}
