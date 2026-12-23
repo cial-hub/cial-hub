@@ -48,11 +48,14 @@ function plural(palavra: string) {
   return palavra;
 }
 
-// "ROÇADEIRA " vira "Roçadeiras"; "CORTADOR DE GRAMA" vira "Cortadores de grama"
+// "ROÇADEIRA " vira "Roçadeiras"; "CORTADOR DE GRAMA" vira "Cortadores de grama";
+// "FERRAMENTA MULTIFUNCIONAL" vira "Ferramentas multifuncionais"
 export function nomeDoTipo(categoria: string) {
-  const [primeira, ...resto] = categoria.replace(/\s+/g, ' ').trim().toLowerCase().split(' ');
-  if (!primeira) return 'Outros equipamentos';
-  const nome = [plural(primeira), ...resto].join(' ');
+  const palavras = categoria.replace(/\s+/g, ' ').trim().toLowerCase().split(' ');
+  if (!palavras[0]) return 'Outros equipamentos';
+  const ligacao = palavras.findIndex((p) => /^(de|do|da|dos|das|a|à|para|com|e)$/.test(p));
+  const fim = ligacao === -1 ? palavras.length : ligacao;
+  const nome = palavras.map((p, i) => (i < fim ? plural(p) : p)).join(' ');
   return nome.charAt(0).toUpperCase() + nome.slice(1);
 }
 
