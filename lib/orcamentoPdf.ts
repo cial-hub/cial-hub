@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
+  ExibicaoDePreco,
   Orcamento,
   formatarData,
   formatarMoeda,
@@ -16,7 +17,8 @@ export function nomeDoPdf(o: Orcamento) {
   return `orcamento-cial-${o.numero}.pdf`;
 }
 
-export function gerarPdf(o: Orcamento) {
+export function gerarPdf(o: Orcamento, exibicao: ExibicaoDePreco) {
+  const soTotal = exibicao === 'so_total';
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const largura = doc.internal.pageSize.getWidth();
   const altura = doc.internal.pageSize.getHeight();
@@ -50,16 +52,25 @@ export function gerarPdf(o: Orcamento) {
   autoTable(doc, {
     startY: y + 2,
     margin: { left: MARGEM, right: MARGEM, bottom: 18 },
-    head: [['Código', 'Descrição', 'Qtd.', 'Unitário', 'Subtotal']],
+    head: [['Código', 'Descrição', 'Qtd.', ...(soTotal ? [] : ['Unitário', 'Subtotal'])]],
     body: o.orcamento_itens.map((i) => {
       // O cliente recebe só o código interno, nunca o do fabricante
       const interno = i.pecas?.sku_infopoint ?? '-';
       const qtd = quantidadeAtendida(i);
+      const nome =
+        qtd > 0 && qtd < i.quantidade
+          ? `${i.nome}\n(pedido: ${i.quantidade}, disponível: ${qtd})`
+          : i.nome;
+      if (soTotal) {
+        const nota =
+          qtd === 0 ? '\nIndisponível no momento' : semPreco(i) ? '\nValor a confirmar' : '';
+        return [interno, nome + nota, String(qtd)];
+      }
       if (qtd === 0) return [interno, i.nome, '0', { content: 'Indisponível no momento', colSpan: 2 }];
       const preco = i.preco_unitario_cotado;
       return [
         interno,
-        qtd < i.quantidade ? `${i.nome}\n(pedido: ${i.quantidade}, disponível: ${qtd})` : i.nome,
+        nome,
         String(qtd),
         preco ? formatarMoeda(preco) : 'A confirmar',
         preco ? formatarMoeda(preco * qtd) : 'A confirmar',

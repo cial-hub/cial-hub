@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   Conferencia,
+  ExibicaoDePreco,
   ItemSalvo,
   Orcamento,
   StatusOrcamento,
@@ -32,6 +33,8 @@ import {
   totalDoOrcamento,
 } from '@/lib/orcamento';
 import { supabase } from '@/lib/supabase';
+
+const CHAVE_EXIBICAO = 'cial-exibicao-preco';
 
 type GeradorPdf = typeof import('@/lib/orcamentoPdf');
 
@@ -225,6 +228,7 @@ function OrcamentoConteudo() {
   const [pdf, setPdf] = useState<GeradorPdf | null>(null);
   const [podeCompartilhar, setPodeCompartilhar] = useState(false);
   const [aviso, setAviso] = useState('');
+  const [exibicao, setExibicao] = useState<ExibicaoDePreco>('por_peca');
   const [copiado, setCopiado] = useState(false);
 
   const carregar = useCallback(async () => {
@@ -248,6 +252,7 @@ function OrcamentoConteudo() {
     import('@/lib/orcamentoPdf').then(setPdf, () =>
       setAviso('Não foi possível preparar o PDF. Abra a página de novo.')
     );
+    if (localStorage.getItem(CHAVE_EXIBICAO) === 'so_total') setExibicao('so_total');
     const teste = new File([''], 'teste.pdf', { type: 'application/pdf' });
     setPodeCompartilhar(Boolean(navigator.canShare?.({ files: [teste] })));
   }, []);
@@ -328,7 +333,7 @@ function OrcamentoConteudo() {
 
   async function compartilhar() {
     if (!pdf) return;
-    const arquivo = new File([pdf.gerarPdf(o).output('blob')], pdf.nomeDoPdf(o), {
+    const arquivo = new File([pdf.gerarPdf(o, exibicao).output('blob')], pdf.nomeDoPdf(o), {
       type: 'application/pdf',
     });
     try {
@@ -343,7 +348,7 @@ function OrcamentoConteudo() {
 
   function imprimir() {
     if (!pdf) return;
-    const doc = pdf.gerarPdf(o);
+    const doc = pdf.gerarPdf(o, exibicao);
     doc.autoPrint();
     window.open(URL.createObjectURL(doc.output('blob')), '_blank');
     marcarEnviado();
@@ -453,6 +458,31 @@ function OrcamentoConteudo() {
                 : 'Baixe o PDF, abra a conversa e anexe o arquivo.'}
             </p>
           )}
+          <fieldset className="mt-3">
+            <legend className="text-sm font-medium text-slate-700">O cliente vai ver</legend>
+            <div className="flex flex-wrap gap-x-5 gap-y-1 mt-1">
+              {(
+                [
+                  ['por_peca', 'Preço de cada peça e total'],
+                  ['so_total', 'Só o preço total'],
+                ] as const
+              ).map(([valor, texto]) => (
+                <label key={valor} className="inline-flex items-center gap-2 text-sm py-1.5">
+                  <input
+                    type="radio"
+                    name="exibicao"
+                    checked={exibicao === valor}
+                    onChange={() => {
+                      setExibicao(valor);
+                      localStorage.setItem(CHAVE_EXIBICAO, valor);
+                    }}
+                    className="w-4 h-4 accent-orange-600"
+                  />
+                  {texto}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <div className="flex flex-wrap gap-2 mt-3">
             {podeCompartilhar && (
               <button
@@ -466,7 +496,7 @@ function OrcamentoConteudo() {
             )}
             <button
               disabled={!conferido || !pdf}
-              onClick={() => pdf?.gerarPdf(o).save(pdf.nomeDoPdf(o))}
+              onClick={() => pdf?.gerarPdf(o, exibicao).save(pdf.nomeDoPdf(o))}
               className={BOTAO_CLARO}
             >
               <Download className="w-4 h-4" />
@@ -476,7 +506,7 @@ function OrcamentoConteudo() {
               disabled={!conferido || !telefone}
               onClick={() => {
                 window.open(
-                  `https://wa.me/${telefone}?text=${encodeURIComponent(textoDoOrcamento(o))}`,
+                  `https://wa.me/${telefone}?text=${encodeURIComponent(textoDoOrcamento(o, exibicao))}`,
                   '_blank',
                   'noopener'
                 );

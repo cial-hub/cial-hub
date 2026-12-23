@@ -1,4 +1,6 @@
 export type Conferencia = 'pendente' | 'tem' | 'parcial' | 'nao_tem';
+// O que o cliente vê: o preço de cada peça ou só o total
+export type ExibicaoDePreco = 'por_peca' | 'so_total';
 export type StatusOrcamento = 'pendente' | 'enviado' | 'vendido' | 'nao_vendido';
 
 export interface ItemSalvo {
@@ -103,7 +105,7 @@ export function lerPreco(texto: string): number | null | undefined {
   return Number(limpo) || null;
 }
 
-export function textoDoOrcamento(o: Orcamento) {
+export function textoDoOrcamento(o: Orcamento, exibicao: ExibicaoDePreco) {
   const linhas = o.orcamento_itens.map((i, idx) => {
     const qtd = quantidadeAtendida(i);
     // O cliente recebe só o código interno, nunca o do fabricante
@@ -111,6 +113,8 @@ export function textoDoOrcamento(o: Orcamento) {
     const inicio = `${idx + 1}. ${interno ? `Cód. ${interno} - ` : ''}${i.nome}`;
     if (qtd === 0) return `${inicio}\n   Indisponível no momento`;
     const quantos = qtd < i.quantidade ? `${qtd} de ${i.quantidade} un. disponíveis` : `${qtd} un.`;
+    if (exibicao === 'so_total')
+      return `${inicio}\n   ${quantos}${semPreco(i) ? ' (valor a confirmar)' : ''}`;
     const valor = i.preco_unitario_cotado
       ? `${formatarMoeda(i.preco_unitario_cotado)} = ${formatarMoeda(i.preco_unitario_cotado * qtd)}`
       : 'valor a confirmar';
