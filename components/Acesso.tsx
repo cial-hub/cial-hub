@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { Lock, LogOut, Wrench } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
@@ -13,6 +14,7 @@ type Situacao = 'verificando' | 'fora' | 'dentro' | 'sem-permissao' | 'erro';
 // Esta tela só organiza a entrada. Quem protege os dados são as regras do banco
 // (pasta supabase/), que só respondem a usuários da tabela acesso_catalogo.
 export default function Acesso({ children }: { children: ReactNode }) {
+  const caminho = usePathname();
   const [situacao, setSituacao] = useState<Situacao>('verificando');
   const [usuarioId, setUsuarioId] = useState<string | null | undefined>(undefined);
   const [senha, setSenha] = useState('');
@@ -70,6 +72,9 @@ export default function Acesso({ children }: { children: ReactNode }) {
     // 'local': sai só neste aparelho, sem derrubar os outros
     await supabase?.auth.signOut({ scope: 'local' });
   }
+
+  // Página do cliente: aberta, e só usa as funções pedido_* do banco
+  if (caminho === '/pedido') return <>{children}</>;
 
   if (situacao === 'dentro') {
     return (
