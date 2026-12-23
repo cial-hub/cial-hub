@@ -34,6 +34,7 @@ export function nomeDaMarca(marca: string) {
 // Marca sem logo aparece só com o nome.
 const LOGOS: Record<string, string> = {
   stihl: '/marcas/stihl.svg',
+  branco: '/marcas/branco.svg',
 };
 
 export function logoDaMarca(marca: string): string | undefined {

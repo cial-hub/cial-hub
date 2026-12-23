@@ -52,7 +52,14 @@ export default function IncluirItem({
           : { data: [], error: null },
         porTexto
           ? consultar()
-              .or(`codigo_fabricante.ilike."%${formatarCodigo(termo)}%",nome.ilike."%${termo}%"`)
+              .or(
+                // O código vai como foi digitado e no formato da STIHL: cada fabricante escreve de um jeito
+                [
+                  `codigo_fabricante.ilike."%${termo}%"`,
+                  `codigo_fabricante.ilike."%${formatarCodigo(termo)}%"`,
+                  `nome.ilike."%${termo}%"`,
+                ].join(',')
+              )
               .order('codigo_fabricante')
               .limit(20)
               .returns<PecaEncontrada[]>()
@@ -119,7 +126,7 @@ export default function IncluirItem({
           aria-label="Buscar peça no catálogo"
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
-          placeholder="Código Infopoint, código STIHL ou nome..."
+          placeholder="Código Infopoint, código do fabricante ou nome..."
           className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-orange-500"
         />
       </div>

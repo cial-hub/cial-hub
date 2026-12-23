@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, ClipboardCopy, Copy, Layers, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { nomeDaMarca } from '@/lib/catalogo';
 import { supabase } from '@/lib/supabase';
 import FormularioDaOrdem from './FormularioDaOrdem';
 import IncluirItem from './IncluirItem';
@@ -28,6 +29,7 @@ interface Item {
   quantidade: number;
   preco_unitario: number | null;
   pecas: {
+    marca: string;
     sku_infopoint: string | null;
     estoque_cache: number | null;
     endereco_estoque: string | null;
@@ -46,7 +48,7 @@ function numeroComVirgula(valor: number, casas = 0) {
   });
 }
 
-// A equipe prefere o código da Infopoint, que é mais curto. O da STIHL vem depois e é o
+// A equipe prefere o código da Infopoint, que é mais curto. O do fabricante vem depois e é o
 // que sobra quando a peça ainda não está ligada à Infopoint.
 function codigosDoItem(item: Item) {
   const codigos: { sistema: string; codigo: string }[] = [];
@@ -54,7 +56,10 @@ function codigosDoItem(item: Item) {
     codigos.push({ sistema: 'Infopoint', codigo: item.pecas.sku_infopoint });
   }
   if (item.codigo) {
-    codigos.push({ sistema: item.pecas ? 'STIHL' : 'Código', codigo: item.codigo });
+    codigos.push({
+      sistema: item.pecas ? nomeDaMarca(item.pecas.marca) : 'Código',
+      codigo: item.codigo,
+    });
   }
   return codigos;
 }
@@ -78,7 +83,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
       supabase
         .from('ordem_servico_itens')
         .select(
-          'id, codigo, descricao, quantidade, preco_unitario, pecas(sku_infopoint, estoque_cache, endereco_estoque)'
+          'id, codigo, descricao, quantidade, preco_unitario, pecas(marca, sku_infopoint, estoque_cache, endereco_estoque)'
         )
         .eq('ordem_id', id)
         .order('criado_em')
@@ -200,7 +205,8 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
     // Vai o primeiro código de cada peça; quando não é o da Infopoint, a linha avisa
     const linhas = itens.map((i) => {
       const [principal] = codigosDoItem(i);
-      const aviso = principal?.sistema === 'STIHL' ? ' (código STIHL)' : '';
+      const doFabricante = i.pecas && principal && principal.sistema !== 'Infopoint';
+      const aviso = doFabricante ? ` (código ${principal.sistema})` : '';
       return [
         principal?.codigo ?? '',
         numeroComVirgula(i.quantidade),
