@@ -27,7 +27,6 @@ interface Item {
   descricao: string;
   quantidade: number;
   preco_unitario: number | null;
-  lancado: boolean;
   pecas: {
     sku_infopoint: string | null;
     estoque_cache: number | null;
@@ -35,7 +34,7 @@ interface Item {
   } | null;
 }
 
-type MudancaNoItem = Partial<Pick<Item, 'quantidade' | 'preco_unitario' | 'lancado'>>;
+type MudancaNoItem = Partial<Pick<Item, 'quantidade' | 'preco_unitario'>>;
 
 const FALHA = 'Não foi possível salvar. Confira a internet e tente de novo.';
 
@@ -79,7 +78,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
       supabase
         .from('ordem_servico_itens')
         .select(
-          'id, codigo, descricao, quantidade, preco_unitario, lancado, pecas(sku_infopoint, estoque_cache, endereco_estoque)'
+          'id, codigo, descricao, quantidade, preco_unitario, pecas(sku_infopoint, estoque_cache, endereco_estoque)'
         )
         .eq('ordem_id', id)
         .order('criado_em')
@@ -153,12 +152,10 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
 
   async function mudarItem(item: Item, mudanca: MudancaNoItem) {
     if (!supabase) return;
-    // Mudou depois de lançado: volta a aparecer como pendente
-    const completa = 'lancado' in mudanca ? mudanca : { ...mudanca, lancado: false };
-    setItens((prev) => prev.map((i) => (i.id === item.id ? { ...i, ...completa } : i)));
+    setItens((prev) => prev.map((i) => (i.id === item.id ? { ...i, ...mudanca } : i)));
     const { error } = await supabase
       .from('ordem_servico_itens')
-      .update(completa)
+      .update(mudanca)
       .eq('id', item.id);
     setErro(error ? FALHA : '');
     if (error) carregar();
@@ -197,7 +194,6 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
   const aberta = ordem.situacao === 'aberta';
   const total = itens.reduce((soma, i) => soma + (i.preco_unitario ?? 0) * i.quantidade, 0);
   const semPreco = itens.filter((i) => i.preco_unitario === null).length;
-  const lancados = itens.filter((i) => i.lancado).length;
   const { id: _id, situacao: _situacao, ...dados } = ordem;
 
   function copiarLista() {
@@ -300,8 +296,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
             <h3 className="font-bold">Peças e serviços ({itens.length})</h3>
             {itens.length > 0 && (
               <p className="text-sm text-slate-600">
-                Clique no código para copiar e marque o que já passou para o sistema: {lancados} de{' '}
-                {itens.length}.
+                {aberta && 'Tudo aqui já fica salvo sozinho. '}Clique no código para copiar.
               </p>
             )}
           </div>
@@ -324,20 +319,8 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
             {itens.map((i) => (
               <li
                 key={i.id}
-                className={`py-3 flex flex-wrap items-center gap-x-2 sm:gap-x-4 gap-y-2 ${
-                  i.lancado ? 'bg-emerald-50' : ''
-                }`}
+                className="py-3 flex flex-wrap items-center gap-x-2 sm:gap-x-4 gap-y-2"
               >
-                <label className="p-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={i.lancado}
-                    disabled={!aberta}
-                    onChange={(e) => mudarItem(i, { lancado: e.target.checked })}
-                    aria-label={`${i.descricao}: já passei para o sistema`}
-                    className="w-5 h-5 accent-emerald-600 block"
-                  />
-                </label>
                 <div className="flex-1 min-w-[220px]">
                   <div className="font-medium">{i.descricao}</div>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
@@ -435,12 +418,12 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
         {aberta ? (
           <button
             type="button"
-            disabled={salvando || itens.length === 0 || lancados < itens.length}
+            disabled={salvando || itens.length === 0}
             onClick={() => salvarOrdem({ situacao: 'lancada' })}
             className={BOTAO}
           >
             <Check className="w-4 h-4" />
-            Concluir: tudo passado para o sistema
+            Concluir OS
           </button>
         ) : (
           <button
