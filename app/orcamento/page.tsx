@@ -17,11 +17,13 @@ import {
 } from 'lucide-react';
 import {
   Conferencia,
+  ETAPAS,
   ExibicaoDePreco,
   ItemSalvo,
   Orcamento,
   StatusOrcamento,
   estoqueConferido,
+  etapaDoOrcamento,
   formatarData,
   formatarMoeda,
   lerPreco,
@@ -376,7 +378,9 @@ function OrcamentoConteudo() {
     <div className="space-y-5">
       <div className="bg-white rounded-xl border border-slate-200 p-5">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-bold">Orçamento nº {o.numero}</h1>
+          <h1 className="text-2xl font-bold">
+            {o.status === 'vendido' ? 'Pedido' : 'Orçamento'} nº {o.numero}
+          </h1>
           <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${situacao.cor}`}>
             {situacao.texto}
           </span>
@@ -392,6 +396,28 @@ function OrcamentoConteudo() {
           <p className="text-sm mt-2 bg-amber-50 border border-amber-200 rounded-lg p-3 whitespace-pre-line break-words">
             <strong>Recado do cliente:</strong> {o.peca_nao_encontrada}
           </p>
+        )}
+        {o.status !== 'nao_vendido' && (
+          <ol className="mt-4 grid grid-cols-4 gap-1.5 text-xs">
+            {ETAPAS.map((nome, i) => {
+              const atual = etapaDoOrcamento(o);
+              return (
+                <li
+                  key={nome}
+                  aria-current={i === atual ? 'step' : undefined}
+                  className={`border-t-4 pt-1.5 ${
+                    i < atual
+                      ? 'border-emerald-600 text-slate-600'
+                      : i === atual
+                        ? 'border-orange-600 font-bold text-slate-900'
+                        : 'border-slate-200 text-slate-500'
+                  }`}
+                >
+                  {nome}
+                </li>
+              );
+            })}
+          </ol>
         )}
       </div>
 
@@ -460,7 +486,7 @@ function OrcamentoConteudo() {
 
       {!encerrado && (
         <div className="bg-white rounded-xl border border-slate-200 p-5">
-          <h2 className="text-base font-bold">2. Envie ao cliente</h2>
+          <h2 className="text-base font-bold">2. Envie o orçamento ao cliente</h2>
           {!conferido ? (
             <p className="text-sm text-amber-900 mt-1">
               {faltam === 1 ? 'Falta conferir 1 peça' : `Faltam conferir ${faltam} peças`} para
@@ -536,6 +562,12 @@ function OrcamentoConteudo() {
               <Printer className="w-4 h-4" />
               Imprimir
             </button>
+            {o.status === 'pendente' && (
+              <button disabled={!conferido} onClick={marcarEnviado} className={BOTAO_CLARO}>
+                <Check className="w-4 h-4" />
+                Já enviei ao cliente
+              </button>
+            )}
           </div>
           {!telefone && (
             <p className="text-xs text-slate-600 mt-2">
@@ -546,19 +578,26 @@ function OrcamentoConteudo() {
       )}
 
       <div className="bg-white rounded-xl border border-slate-200 p-5">
-        <h2 className="text-base font-bold">{encerrado ? 'Resultado' : '3. O cliente comprou?'}</h2>
+        <h2 className="text-base font-bold">{encerrado ? 'Resultado' : '3. Negociação'}</h2>
+        {!encerrado && (
+          <p className="text-sm text-slate-600 mt-1">
+            {o.status === 'enviado'
+              ? 'Se mudar uma peça ou um preço, envie o orçamento de novo. Só vira pedido quando o cliente aceitar.'
+              : 'Começa depois que o orçamento for enviado ao cliente.'}
+          </p>
+        )}
         {!encerrado ? (
           <div className="flex flex-wrap gap-2 mt-3">
             <button
-              disabled={!conferido || vendaveis.length === 0}
+              disabled={o.status !== 'enviado' || !conferido || vendaveis.length === 0}
               onClick={() => mudarStatus('vendido')}
               className={`${BOTAO} bg-orange-600 enabled:hover:bg-orange-700 text-white`}
             >
               <Check className="w-4 h-4" />
-              Sim, venda concluída
+              Cliente aceitou: virar pedido
             </button>
             <button onClick={() => mudarStatus('nao_vendido')} className={BOTAO_CLARO}>
-              Não vendeu
+              Não fechou
             </button>
           </div>
         ) : (
@@ -566,7 +605,7 @@ function OrcamentoConteudo() {
             {o.status === 'vendido' ? (
               <>
                 <p className="text-sm text-slate-600 mt-1">
-                  Venda marcada aqui no catálogo. Falta lançar na Infopoint, com estes códigos:
+                  Pedido confirmado aqui no catálogo. Falta lançar na Infopoint, com estes códigos:
                 </p>
                 <table className="mt-3 text-sm w-full">
                   <thead>
@@ -590,7 +629,7 @@ function OrcamentoConteudo() {
                 </table>
               </>
             ) : (
-              <p className="text-sm text-slate-600 mt-1">Este orçamento não virou venda.</p>
+              <p className="text-sm text-slate-600 mt-1">Este orçamento não virou pedido.</p>
             )}
             <div className="flex flex-wrap gap-2 mt-3">
               {o.status === 'vendido' && (

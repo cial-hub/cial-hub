@@ -85,7 +85,7 @@ export function gerarPdf(o: Orcamento, exibicao: ExibicaoDePreco) {
       const qtd = quantidadeAtendida(i);
       const nome =
         qtd > 0 && qtd < i.quantidade
-          ? `${i.nome}\n(pedido: ${i.quantidade}, disponível: ${qtd})`
+          ? `${i.nome}\n(solicitado: ${i.quantidade}, disponível: ${qtd})`
           : i.nome;
       if (soTotal) {
         const nota =
@@ -163,7 +163,7 @@ export function gerarFolhaDeConferencia(o: Orcamento) {
   autoTable(doc, {
     startY: y + 2,
     margin: { left: MARGEM, right: MARGEM, bottom: 18 },
-    head: [['Endereço*', 'Interno', 'Fabricante', 'Peça', 'Nº des.', 'Sistema*', 'Pedido', 'Tem', 'Observação']],
+    head: [['Endereço*', 'Interno', 'Fabricante', 'Peça', 'Nº des.', 'Sistema*', 'Qtd.', 'Tem', 'Observação']],
     body: itens.map((i) => [
       i.pecas?.endereco_estoque ?? '-',
       i.pecas?.sku_infopoint ?? '-',
