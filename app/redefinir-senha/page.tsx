@@ -97,11 +97,11 @@ export default function RedefinirSenha() {
           ) : (
             <form onSubmit={enviar} className="space-y-4">
               <p className="text-sm text-slate-600">
-                Só a administradora do catálogo pode trocar. Se você é da equipe e esqueceu a senha,
-                peça a ela.
+                Só quem administra o catálogo pode trocar. Se você é da equipe e esqueceu a senha,
+                fale com a administração.
               </p>
               <label className="block text-sm font-medium text-slate-700">
-                Seu e-mail de administradora
+                Seu e-mail de administração
                 <input
                   type="email"
                   required
@@ -112,7 +112,7 @@ export default function RedefinirSenha() {
                 />
               </label>
               <label className="block text-sm font-medium text-slate-700">
-                Sua senha de administradora
+                Sua senha de administração
                 <input
                   type="password"
                   required
