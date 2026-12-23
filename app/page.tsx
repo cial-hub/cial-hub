@@ -104,7 +104,7 @@ export default function Home() {
             {filtrados.map((item) => (
               <Link
                 key={item.id}
-                href={`/equipamentos/${item.id}`}
+                href={`/equipamento?id=${item.id}`}
                 className="group bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md hover:border-orange-300 transition block"
               >
                 <div className="flex items-start justify-between gap-2">
