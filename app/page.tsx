@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { createClient } from '@supabase/supabase-js';
-import { Search, Wrench, Phone, Layers } from 'lucide-react';
+import { Search, Wrench, Phone, Layers, ChevronRight } from 'lucide-react';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
@@ -101,18 +102,29 @@ export default function Home() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {filtrados.map((item) => (
-              <div
+              <Link
                 key={item.id}
-                className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md transition"
+                href={`/equipamentos/${item.id}`}
+                className="group bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md hover:border-orange-300 transition block"
               >
-                <div className="text-xs font-semibold uppercase tracking-wide text-orange-600 mb-1">
-                  {item.marca} • {item.categoria}
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-orange-600 mb-1">
+                      {item.marca} • {item.categoria}
+                    </div>
+                    <h3 className="text-lg font-bold text-slate-900 group-hover:text-orange-700 transition">
+                      {item.modelo}
+                    </h3>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-orange-600 mt-1 shrink-0" />
                 </div>
-                <h3 className="text-lg font-bold text-slate-900">{item.modelo}</h3>
                 {item.descricao && (
                   <p className="text-sm text-slate-600 mt-1 line-clamp-2">{item.descricao}</p>
                 )}
-              </div>
+                <div className="mt-3 text-xs font-semibold text-orange-600">
+                  Ver vistas explodidas e peças →
+                </div>
+              </Link>
             ))}
           </div>
         )}
