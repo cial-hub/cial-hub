@@ -30,6 +30,16 @@ export function nomeDaMarca(marca: string) {
   return marca.replace(/\s+/g, ' ').trim().toUpperCase();
 }
 
+// Arquivos em public/marcas/. Chave: nome da marca em minúsculas, sem acento.
+// Marca sem logo aparece só com o nome.
+const LOGOS: Record<string, string> = {
+  stihl: '/marcas/stihl.svg',
+};
+
+export function logoDaMarca(marca: string): string | undefined {
+  return LOGOS[normalizar(marca)];
+}
+
 function plural(palavra: string) {
   if (/ão$/.test(palavra)) return palavra.replace(/ão$/, 'ões');
   if (/[aeiou]l$/.test(palavra)) return palavra.replace(/l$/, 'is');

@@ -10,6 +10,7 @@ import {
   agruparPorTipo,
   buscarMaquinas,
   linkDoCatalogo,
+  logoDaMarca,
 } from '@/lib/catalogo';
 
 interface Props {
@@ -40,7 +41,21 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
 
   const visiveis = buscando ? buscarMaquinas(maquinas, busca) : tipo?.maquinas ?? daMarca;
 
-  function opcao(texto: string, total: number, ativa: boolean, href: string, forma: string) {
+  function opcao(
+    texto: string,
+    total: number,
+    ativa: boolean,
+    href: string,
+    forma: string,
+    logo?: string
+  ) {
+    // A logo precisa do fundo branco: o botão escolhido ganha contorno em vez de ficar escuro
+    const escuro = ativa && !logo;
+    const cores = escuro
+      ? 'bg-slate-900 border-slate-900 text-white'
+      : ativa
+        ? 'bg-white border-slate-900 ring-2 ring-slate-900 text-slate-800'
+        : 'bg-white border-slate-300 text-slate-800 hover:border-orange-500 hover:text-orange-700';
     return (
       <li key={href}>
         <Link
@@ -48,14 +63,10 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
           scroll={false}
           onClick={() => setBusca('')}
           aria-current={ativa ? 'true' : undefined}
-          className={`flex items-center justify-between gap-3 rounded-lg border font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 ${forma} ${
-            ativa
-              ? 'bg-slate-900 border-slate-900 text-white'
-              : 'bg-white border-slate-300 text-slate-800 hover:border-orange-500 hover:text-orange-700'
-          }`}
+          className={`flex items-center justify-between gap-3 rounded-lg border font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 ${forma} ${cores}`}
         >
-          {texto}
-          <span className={`text-sm font-normal ${ativa ? 'text-slate-300' : 'text-slate-500'}`}>
+          {logo ? <img src={logo} alt={texto} className="h-6 max-w-[9rem] object-contain" /> : texto}
+          <span className={`text-sm font-normal ${escuro ? 'text-slate-300' : 'text-slate-500'}`}>
             {total}
           </span>
         </Link>
@@ -85,7 +96,7 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
             maquinas.length,
             !buscando && !marca,
             linkDoCatalogo(pagina, undefined, tipo?.chave),
-            'px-4 py-2.5'
+            'h-14 px-4'
           )}
           {marcas.map((m) =>
             opcao(
@@ -93,7 +104,8 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
               m.maquinas.length,
               m === marca,
               linkDoCatalogo(pagina, m.chave),
-              'px-4 py-2.5'
+              'h-14 px-4',
+              logoDaMarca(m.nome)
             )
           )}
         </ul>
