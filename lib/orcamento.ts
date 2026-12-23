@@ -1,3 +1,5 @@
+import { LOJAS } from '@/lib/lojas';
+
 export type Conferencia = 'pendente' | 'tem' | 'parcial' | 'nao_tem';
 // O que o cliente vê: o preço de cada peça ou só o total
 export type ExibicaoDePreco = 'por_peca' | 'so_total';
@@ -41,7 +43,7 @@ export interface Orcamento {
 }
 
 export const WHATSAPP_DA_LOJA = '5561996539692';
-export const UNIDADES = ['Taguatinga', 'Planaltina', 'Núcleo Bandeirante', 'Distribuidora'];
+export const UNIDADES = LOJAS.map((l) => l.nome);
 
 export function formatarMoeda(valor: number) {
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
