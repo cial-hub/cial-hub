@@ -8,7 +8,7 @@ import { EQUIPE, LOJAS, LojaContext } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
 
 // Abrem sem a senha da loja; cada uma tem a própria proteção no banco
-const CAMINHOS_SEM_SENHA = ['/redefinir-senha'];
+const CAMINHOS_SEM_SENHA = ['/pedido', '/redefinir-senha'];
 
 const CHAVE_LOJA = 'cial-loja';
 

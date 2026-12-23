@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { Search, Wrench, Phone, Layers, ChevronRight } from 'lucide-react';
+import { Search, Wrench, Phone, Layers, ChevronRight, ClipboardList } from 'lucide-react';
 
 interface Equipamento {
   id: string;
@@ -57,15 +57,24 @@ export default function Home() {
               </p>
             </div>
           </div>
-          <a
-            href="https://wa.me/5561996539692"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 bg-white text-orange-700 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-orange-50 transition"
-          >
-            <Phone className="w-4 h-4" />
-            Falar no WhatsApp
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/orcamentos"
+              className="inline-flex items-center justify-center gap-2 bg-orange-700 hover:bg-orange-800 text-white font-semibold px-4 py-2 rounded-lg text-sm transition"
+            >
+              <ClipboardList className="w-4 h-4" />
+              Orçamentos
+            </Link>
+            <a
+              href="https://wa.me/5561996539692"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 bg-white text-orange-700 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-orange-50 transition"
+            >
+              <Phone className="w-4 h-4" />
+              Falar no WhatsApp
+            </a>
+          </div>
         </div>
       </header>
 
