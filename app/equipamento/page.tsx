@@ -438,7 +438,7 @@ function EquipamentoConteudo() {
                 {vistaAtiva && (
                   <div className="border border-slate-200 rounded-lg bg-white overflow-auto p-2">
                     <div
-                      className={`relative w-full max-w-4xl mx-auto ${
+                      className={`relative w-full min-w-[700px] max-w-4xl mx-auto ${
                         modoMapeamento && pecaParaMapear ? 'cursor-crosshair' : ''
                       }`}
                       onClick={aoClicarNaImagem}
@@ -462,13 +462,13 @@ function EquipamentoConteudo() {
                             }}
                             style={{ left: `${h.pos_x}%`, top: `${h.pos_y}%` }}
                             title={`Incluir no orçamento: ${peca.codigo_fabricante} - ${peca.nome}`}
-                            className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-[11px] font-bold flex items-center justify-center shadow-md border-2 transition hover:scale-110 ${
+                            aria-label={`Nº ${h.label}: ${peca.codigo_fabricante} - ${peca.nome}`}
+                            className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full border-2 transition hover:scale-125 ${
                               qtd > 0
-                                ? 'bg-emerald-600 text-white border-white'
-                                : 'bg-orange-600/90 text-white border-white hover:bg-orange-700'
+                                ? 'border-emerald-600 bg-emerald-500/40'
+                                : 'border-orange-500 bg-orange-400/10 hover:bg-orange-400/40'
                             }`}
                           >
-                            {h.label || '+'}
                           </button>
                         );
                       })}
