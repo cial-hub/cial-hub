@@ -7,6 +7,7 @@ import CampoQuantidade from '@/components/CampoQuantidade';
 import Logo from '@/components/Logo';
 import SalvarOrcamento from '@/components/SalvarOrcamento';
 import { supabase } from '@/lib/supabase';
+import LevarParaOficina from '@/components/LevarParaOficina';
 import {
   ArrowLeft,
   Search,
@@ -47,6 +48,8 @@ interface Peca {
   sku_infopoint?: string | null;
   preco_referencia?: number | null;
   estoque_cache?: number | null;
+  // Lugar da peça na prateleira da matriz
+  endereco_estoque?: string | null;
 }
 
 interface Hotspot {
@@ -65,7 +68,7 @@ interface ItemOrcamento {
 }
 
 const COLUNAS_PECA =
-  'id, marca, codigo_fabricante, nome, numero_item, imagem_url, sku_infopoint, preco_referencia, estoque_cache';
+  'id, marca, codigo_fabricante, nome, numero_item, imagem_url, sku_infopoint, preco_referencia, estoque_cache, endereco_estoque';
 
 function formatarMoeda(valor: number) {
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -582,6 +585,10 @@ function EquipamentoConteudo() {
                         Estoque
                         <span className="block text-[11px] font-normal">matriz</span>
                       </th>
+                      <th className="hidden sm:table-cell py-2 pr-4 font-semibold whitespace-nowrap">
+                        Endereço
+                        <span className="block text-[11px] font-normal">matriz</span>
+                      </th>
                       <th className="py-2 font-semibold text-right whitespace-nowrap">
                         Orçamento
                       </th>
@@ -629,10 +636,15 @@ function EquipamentoConteudo() {
                             >
                               {p.codigo_fabricante}
                             </button>
-                            {/* No celular a coluna do estoque ficaria fora da tela */}
+                            {/* No celular as colunas de estoque e endereço ficariam fora da tela */}
                             <div className={`sm:hidden mt-1 text-xs font-semibold ${corDoEstoque}`}>
                               Estoque matriz: {estoque ?? '—'}
                             </div>
+                            {p.endereco_estoque && (
+                              <div className="sm:hidden text-xs font-semibold text-slate-700">
+                                Endereço: {p.endereco_estoque}
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 pr-4 text-slate-800">{p.nome}</td>
                           <td className="py-2.5 pr-4 text-right text-xs font-medium text-slate-700 whitespace-nowrap">
@@ -642,6 +654,13 @@ function EquipamentoConteudo() {
                             className={`hidden sm:table-cell py-2.5 pr-4 text-right font-semibold whitespace-nowrap ${corDoEstoque}`}
                           >
                             {estoque ?? <span title="Peça não encontrada na Infopoint">—</span>}
+                          </td>
+                          <td className="hidden sm:table-cell py-2.5 pr-4 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                            {p.endereco_estoque ?? (
+                              <span className="text-slate-500" title="Sem endereço na Infopoint">
+                                —
+                              </span>
+                            )}
                           </td>
                           <td className="py-2.5 text-right whitespace-nowrap">
                             <button
@@ -812,6 +831,10 @@ function EquipamentoConteudo() {
                   <Phone className="w-4 h-4" />
                   Enviar orçamento completo no WhatsApp
                 </a>
+                <LevarParaOficina
+                  equipamento={equipamento}
+                  itens={itensOrcamento.map((i) => ({ pecaId: i.peca.id, quantidade: i.quantidade }))}
+                />
               </div>
             )}
           </div>
