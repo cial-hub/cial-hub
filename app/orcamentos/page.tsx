@@ -2,16 +2,19 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Check, ChevronRight, Link2, Search } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Clock, Link2, Search } from 'lucide-react';
 import {
+  AvisoDeEnvio,
   Orcamento,
   StatusOrcamento,
+  avisoDeEnvio,
   formatarData,
   formatarMoeda,
   situacaoDoOrcamento,
   totalDoOrcamento,
 } from '@/lib/orcamento';
 import { supabase } from '@/lib/supabase';
+import { useAgora } from '@/lib/useAgora';
 
 const FILTROS: { titulo: string; status: StatusOrcamento[] }[] = [
   { titulo: 'Em andamento', status: ['pendente', 'enviado'] },
@@ -19,6 +22,7 @@ const FILTROS: { titulo: string; status: StatusOrcamento[] }[] = [
   { titulo: 'Não fecharam', status: ['nao_vendido'] },
 ];
 const LIMITE = 200;
+const URGENCIA = { vencido: 0, vencendo: 1 };
 
 export default function OrcamentosPage() {
   const [orcamentos, setOrcamentos] = useState<Orcamento[]>([]);
@@ -26,6 +30,8 @@ export default function OrcamentosPage() {
   const [busca, setBusca] = useState('');
   const [linkCopiado, setLinkCopiado] = useState(false);
   const [situacao, setSituacao] = useState<'carregando' | 'pronto' | 'erro'>('carregando');
+
+  const agora = useAgora();
 
   useEffect(() => {
     let cancelado = false;
@@ -62,13 +68,16 @@ export default function OrcamentosPage() {
 
   const visiveis = useMemo(() => {
     const termo = busca.toLowerCase().trim();
-    if (!termo) return orcamentos;
-    return orcamentos.filter((o) =>
-      `${o.numero} ${o.cliente_nome ?? ''} ${o.cliente_whatsapp ?? ''} ${o.equipamento ?? ''}`
-        .toLowerCase()
-        .includes(termo)
-    );
-  }, [orcamentos, busca]);
+    const urgencia = (aviso: AvisoDeEnvio | null) => (aviso ? URGENCIA[aviso.nivel] : 2);
+    return orcamentos
+      .filter((o) =>
+        `${o.numero} ${o.cliente_nome ?? ''} ${o.cliente_whatsapp ?? ''} ${o.equipamento ?? ''}`
+          .toLowerCase()
+          .includes(termo)
+      )
+      .map((o) => ({ o, aviso: avisoDeEnvio(o, agora) }))
+      .sort((a, b) => urgencia(a.aviso) - urgencia(b.aviso));
+  }, [orcamentos, busca, agora]);
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 pb-16">
@@ -135,13 +144,19 @@ export default function OrcamentosPage() {
           </p>
         ) : (
           <ul className="space-y-2">
-            {visiveis.map((o) => {
+            {visiveis.map(({ o, aviso }) => {
               const { texto, cor } = situacaoDoOrcamento(o);
               return (
                 <li key={o.id}>
                   <Link
                     href={`/orcamento?id=${o.id}`}
-                    className="bg-white border border-slate-200 hover:border-orange-300 rounded-xl p-4 flex items-center gap-3"
+                    className={`bg-white border rounded-xl p-4 flex items-center gap-3 ${
+                      aviso?.nivel === 'vencido'
+                        ? 'border-red-600 hover:border-red-700'
+                        : aviso
+                          ? 'border-yellow-400 hover:border-yellow-500'
+                          : 'border-slate-200 hover:border-orange-300'
+                    }`}
                   >
                     <div className="flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -149,6 +164,14 @@ export default function OrcamentosPage() {
                         <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${cor}`}>
                           {texto}
                         </span>
+                        {aviso && (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${aviso.cor}`}
+                          >
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            {aviso.texto}
+                          </span>
+                        )}
                         {o.origem === 'cliente' && (
                           <span className="text-xs text-slate-500">enviado pelo cliente</span>
                         )}

@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Check,
   ClipboardList,
+  Clock,
   Copy,
   Download,
   Phone,
@@ -22,6 +23,7 @@ import {
   ItemSalvo,
   Orcamento,
   StatusOrcamento,
+  avisoDeEnvio,
   estoqueConferido,
   etapaDoOrcamento,
   formatarData,
@@ -36,6 +38,7 @@ import {
   totalDoOrcamento,
 } from '@/lib/orcamento';
 import { supabase } from '@/lib/supabase';
+import { useAgora } from '@/lib/useAgora';
 
 const CHAVE_EXIBICAO = 'cial-exibicao-preco';
 
@@ -234,6 +237,7 @@ function OrcamentoConteudo() {
   const [aviso, setAviso] = useState('');
   const [exibicao, setExibicao] = useState<ExibicaoDePreco>('por_peca');
   const [copiado, setCopiado] = useState(false);
+  const agora = useAgora();
 
   const carregar = useCallback(async () => {
     if (!supabase || !id) return setCarregando(false);
@@ -272,6 +276,7 @@ function OrcamentoConteudo() {
   const faltam = itens.filter((i) => i.conferencia === 'pendente').length;
   const vendaveis = itens.filter((i) => quantidadeAtendida(i) > 0);
   const situacao = situacaoDoOrcamento(o);
+  const avisoPrazo = avisoDeEnvio(o, agora);
   const telefone = numeroWhatsApp(o.cliente_whatsapp);
 
   // A tela muda na hora e o banco em seguida: assim, sair do campo de preço direto para
@@ -293,7 +298,13 @@ function OrcamentoConteudo() {
     const banco = supabase;
     if (!banco) return;
     await salvar(
-      (atual) => ({ ...atual, ...mudanca }),
+      (atual) => ({
+        ...atual,
+        ...mudanca,
+        // O banco também reinicia o prazo quando volta a ficar por enviar
+        ...(mudanca.status === 'pendente' &&
+          atual.status !== 'pendente' && { a_enviar_desde: new Date().toISOString() }),
+      }),
       () => banco.from('orcamentos').update(mudanca).eq('id', o.id)
     );
   }
@@ -420,6 +431,16 @@ function OrcamentoConteudo() {
           </ol>
         )}
       </div>
+
+      {avisoPrazo && (
+        <p
+          role="status"
+          className={`flex items-center gap-2 font-semibold text-sm rounded-lg p-3 ${avisoPrazo.cor}`}
+        >
+          <Clock className="w-5 h-5 shrink-0" />
+          {avisoPrazo.texto}
+        </p>
+      )}
 
       {aviso && (
         <p role="alert" className="bg-red-50 border border-red-200 text-red-800 text-sm rounded-lg p-3">
