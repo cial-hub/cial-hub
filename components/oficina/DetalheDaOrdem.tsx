@@ -28,7 +28,11 @@ interface Item {
   quantidade: number;
   preco_unitario: number | null;
   lancado: boolean;
-  pecas: { sku_infopoint: string | null } | null;
+  pecas: {
+    sku_infopoint: string | null;
+    estoque_cache: number | null;
+    endereco_estoque: string | null;
+  } | null;
 }
 
 type MudancaNoItem = Partial<Pick<Item, 'quantidade' | 'preco_unitario' | 'lancado'>>;
@@ -75,7 +79,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
       supabase
         .from('ordem_servico_itens')
         .select(
-          'id, codigo, descricao, quantidade, preco_unitario, lancado, pecas(sku_infopoint)'
+          'id, codigo, descricao, quantidade, preco_unitario, lancado, pecas(sku_infopoint, estoque_cache, endereco_estoque)'
         )
         .eq('ordem_id', id)
         .order('criado_em')
@@ -347,6 +351,12 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
                       </span>
                     ))}
                   </div>
+                  {i.pecas?.sku_infopoint && (
+                    <p className="text-xs text-slate-600 mt-1">
+                      Estoque matriz: {i.pecas.estoque_cache ?? '—'}
+                      {i.pecas.endereco_estoque && ` • Endereço: ${i.pecas.endereco_estoque}`}
+                    </p>
+                  )}
                 </div>
                 <label className="text-xs text-slate-600">
                   Qtd.

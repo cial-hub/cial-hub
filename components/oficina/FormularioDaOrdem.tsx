@@ -141,23 +141,24 @@ export default function FormularioDaOrdem({
         )}
       </div>
 
+      <label className={rotulo}>
+        Nome do cliente
+        <input
+          autoComplete="off"
+          value={cliente}
+          onChange={(e) => setCliente(e.target.value)}
+          className={CAMPO}
+        />
+      </label>
+
       <details
         open={Boolean(inicial)}
         className="rounded-lg border border-slate-200 px-4 py-3"
       >
         <summary className="cursor-pointer text-sm font-semibold text-slate-700">
-          Mais dados (opcional)
+          Mais dados
         </summary>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
-          <label className={rotulo}>
-            Cliente
-            <input
-              autoComplete="off"
-              value={cliente}
-              onChange={(e) => setCliente(e.target.value)}
-              className={CAMPO}
-            />
-          </label>
           <label className={rotulo}>
             Data da etiqueta
             <input

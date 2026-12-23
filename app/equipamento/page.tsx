@@ -7,6 +7,7 @@ import CampoQuantidade from '@/components/CampoQuantidade';
 import Logo from '@/components/Logo';
 import SalvarOrcamento from '@/components/SalvarOrcamento';
 import { linkDoCatalogo, nomeDaMarca, nomeDoTipo } from '@/lib/catalogo';
+import { useLoja } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
 import LevarParaOficina from '@/components/LevarParaOficina';
 import {
@@ -84,6 +85,9 @@ function compararNumeros(a: string, b: string) {
 function EquipamentoConteudo() {
   const searchParams = useSearchParams();
   const id = searchParams.get('id') || '';
+  // Quem vem de uma OS da oficina não preenche dados de venda: a OS já identifica o serviço
+  const loja = useLoja();
+  const vindoDaOs = Boolean(loja && searchParams.get('os'));
 
   const [equipamento, setEquipamento] = useState<Equipamento | null>(null);
   const [vistas, setVistas] = useState<VistaExplodida[]>([]);
@@ -803,7 +807,7 @@ function EquipamentoConteudo() {
                     {possuiAlgumPreco ? formatarMoeda(valorTotalGeral) : 'Sob consulta'}
                   </span>
                 </div>
-                {equipamento && (
+                {equipamento && !vindoDaOs && (
                   <SalvarOrcamento
                     equipamento={`${equipamento.marca} ${equipamento.modelo}`}
                     itens={itensOrcamento}
@@ -813,6 +817,16 @@ function EquipamentoConteudo() {
                   equipamento={equipamento}
                   itens={itensOrcamento.map((i) => ({ pecaId: i.peca.id, quantidade: i.quantidade }))}
                 />
+                {vindoDaOs && (
+                  <Link
+                    href={`/equipamento?id=${id}`}
+                    replace
+                    scroll={false}
+                    className="block text-center text-sm font-medium text-slate-600 hover:text-orange-700"
+                  >
+                    Não é para esta OS? Fazer orçamento de venda
+                  </Link>
+                )}
               </div>
             )}
           </div>
