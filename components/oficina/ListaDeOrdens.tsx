@@ -37,10 +37,19 @@ export default function ListaDeOrdens() {
     let cancelado = false;
     const espera = setTimeout(async () => {
       if (!supabase) return;
+      // "ms250" também acha "MS 250"
+      const modeloFlexivel = termo.replace(/[\s-]+/g, '%').replace(/([a-z])(\d)/gi, '$1%$2');
       let consulta = supabase.from('ordens_servico').select(COLUNAS_ORDEM);
       // Com busca, procura nas duas situações: quem digita o número quer achar a OS
       consulta = termo
-        ? consulta.or(`numero.ilike."${termo}%",cliente_nome.ilike."%${termo}%"`)
+        ? consulta.or(
+            [
+              `numero.ilike."${termo}%"`,
+              `cliente_nome.ilike."%${termo}%"`,
+              `maquina.ilike."%${termo}%"`,
+              `modelo.ilike."%${modeloFlexivel}%"`,
+            ].join(',')
+          )
         : consulta.eq('situacao', situacao);
       const { data, error } = await consulta
         .order('criado_em', { ascending: false })
@@ -128,7 +137,7 @@ export default function ListaDeOrdens() {
             aria-label="Buscar OS"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por número ou cliente..."
+            placeholder="Buscar OS por número, cliente ou máquina..."
             className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
           />
         </div>
@@ -175,7 +184,7 @@ export default function ListaDeOrdens() {
       ) : ordens.length === 0 ? (
         <p className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-slate-600">
           {termo
-            ? 'Nenhuma OS com esse número ou cliente.'
+            ? 'Nenhuma OS com esse número, cliente ou máquina.'
             : situacao === 'aberta'
               ? 'Nenhuma OS em orçamento. Clique em "Lançar OS" e digite o número da etiqueta.'
               : 'Nenhuma OS lançada no sistema ainda.'}
