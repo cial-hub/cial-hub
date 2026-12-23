@@ -39,6 +39,8 @@ export interface Orcamento {
   peca_nao_encontrada: string | null;
   status: StatusOrcamento;
   created_at: string;
+  // Quando ficou por enviar: na criação ou na última mudança depois de enviado
+  a_enviar_desde: string;
   orcamento_itens: ItemSalvo[];
 }
 
@@ -99,7 +101,43 @@ export function situacaoDoOrcamento(o: Orcamento): { texto: string; cor: string 
   if (o.status === 'enviado') return { texto: 'Em negociação', cor: 'bg-sky-100 text-sky-800' };
   return estoqueConferido(o.orcamento_itens)
     ? { texto: 'Pronto para enviar', cor: 'bg-orange-100 text-orange-800' }
-    : { texto: 'Conferir estoque', cor: 'bg-amber-100 text-amber-900' };
+    : { texto: 'Conferir estoque', cor: 'bg-indigo-100 text-indigo-800' };
+}
+
+// Dias para enviar o orçamento ao cliente, sem contar o domingo
+const PRAZO_DE_ENVIO = 1;
+
+function ultimoDiaParaEnviar(desde: string) {
+  const dia = new Date(desde);
+  dia.setHours(0, 0, 0, 0);
+  for (let restam = PRAZO_DE_ENVIO; restam > 0; ) {
+    dia.setDate(dia.getDate() + 1);
+    if (dia.getDay() !== 0) restam--;
+  }
+  return dia;
+}
+
+export interface AvisoDeEnvio {
+  nivel: 'vencendo' | 'vencido';
+  texto: string;
+  cor: string;
+}
+
+// Só avisa enquanto o orçamento espera ser enviado: amarelo no último dia, vermelho depois
+export function avisoDeEnvio(o: Orcamento, agora: Date): AvisoDeEnvio | null {
+  if (o.status !== 'pendente') return null;
+  const ultimoDia = ultimoDiaParaEnviar(o.a_enviar_desde);
+  const hoje = new Date(agora);
+  hoje.setHours(0, 0, 0, 0);
+  if (hoje < ultimoDia) return null;
+  const data = ultimoDia.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  if (hoje > ultimoDia)
+    return { nivel: 'vencido', texto: `Envio vencido em ${data}`, cor: 'bg-red-600 text-white' };
+  return {
+    nivel: 'vencendo',
+    texto: `Quase vencendo: enviar até ${data}`,
+    cor: 'bg-yellow-300 text-slate-900',
+  };
 }
 
 // Aceita "61 99999-9999" ou "+55 61 99999-9999". Devolve null se não parecer um telefone.
