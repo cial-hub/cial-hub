@@ -1,14 +1,28 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState, MouseEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
-import { ArrowLeft, Search, Phone, Wrench, Layers } from 'lucide-react';
+import {
+  ArrowLeft,
+  Search,
+  Phone,
+  Wrench,
+  Layers,
+  ShoppingCart,
+  Plus,
+  Minus,
+  Trash2,
+  X,
+  Check,
+  MapPin,
+} from 'lucide-react';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-const supabase = supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
+const supabase =
+  supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
 
 interface Equipamento {
   id: string;
@@ -35,6 +49,24 @@ interface Peca {
   preco_referencia?: number | null;
 }
 
+interface Hotspot {
+  id: string;
+  vista_id: string;
+  peca_id: string;
+  pos_x: number;
+  pos_y: number;
+  label?: string | null;
+}
+
+interface ItemOrcamento {
+  peca: Peca;
+  quantidade: number;
+}
+
+function formatarMoeda(valor: number) {
+  return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
 function EquipamentoConteudo() {
   const searchParams = useSearchParams();
   const id = searchParams.get('id') || '';
@@ -43,8 +75,23 @@ function EquipamentoConteudo() {
   const [vistas, setVistas] = useState<VistaExplodida[]>([]);
   const [vistaAtiva, setVistaAtiva] = useState<VistaExplodida | null>(null);
   const [pecas, setPecas] = useState<Peca[]>([]);
+  const [hotspots, setHotspots] = useState<Hotspot[]>([]);
   const [buscaPeca, setBuscaPeca] = useState('');
   const [carregando, setCarregando] = useState(true);
+
+  const [itensOrcamento, setItensOrcamento] = useState<ItemOrcamento[]>([]);
+  const [mostrarOrcamento, setMostrarOrcamento] = useState(false);
+
+  // Modo de mapeamento de cliques na foto
+  const [modoMapeamento, setModoMapeamento] = useState(false);
+  const [pecaParaMapear, setPecaParaMapear] = useState('');
+  const [labelParaMapear, setLabelParaMapear] = useState('');
+  const [avisoToast, setAvisoToast] = useState('');
+
+  function mostrarAviso(msg: string) {
+    setAvisoToast(msg);
+    setTimeout(() => setAvisoToast(''), 2500);
+  }
 
   useEffect(() => {
     async function carregarDados() {
@@ -87,14 +134,132 @@ function EquipamentoConteudo() {
     carregarDados();
   }, [id]);
 
-  const pecasFiltradas = pecas.filter(
-    (p) =>
-      p.nome.toLowerCase().includes(buscaPeca.toLowerCase()) ||
-      p.codigo_fabricante.toLowerCase().includes(buscaPeca.toLowerCase())
+  // Carrega os pontos clicáveis (hotspots) da vista ativa
+  useEffect(() => {
+    async function carregarHotspots() {
+      if (!supabase || !vistaAtiva) {
+        setHotspots([]);
+        return;
+      }
+      const { data } = await supabase
+        .from('vista_hotspots')
+        .select('*')
+        .eq('vista_id', vistaAtiva.id);
+
+      if (data) setHotspots(data);
+    }
+    carregarHotspots();
+  }, [vistaAtiva]);
+
+  const pecasFiltradas = useMemo(() => {
+    const termo = buscaPeca.toLowerCase().trim();
+    if (!termo) return pecas;
+    return pecas.filter(
+      (p) =>
+        p.nome.toLowerCase().includes(termo) ||
+        p.codigo_fabricante.toLowerCase().includes(termo)
+    );
+  }, [pecas, buscaPeca]);
+
+  function adicionarAoOrcamento(peca: Peca) {
+    setItensOrcamento((prev) => {
+      const existente = prev.find((item) => item.peca.id === peca.id);
+      if (existente) {
+        return prev.map((item) =>
+          item.peca.id === peca.id
+            ? { ...item, quantidade: item.quantidade + 1 }
+            : item
+        );
+      }
+      return [...prev, { peca, quantidade: 1 }];
+    });
+    mostrarAviso(`Incluído: ${peca.codigo_fabricante} - ${peca.nome}`);
+  }
+
+  function alterarQuantidade(pecaId: string, delta: number) {
+    setItensOrcamento((prev) =>
+      prev
+        .map((item) =>
+          item.peca.id === pecaId
+            ? { ...item, quantidade: item.quantidade + delta }
+            : item
+        )
+        .filter((item) => item.quantidade > 0)
+    );
+  }
+
+  function removerItem(pecaId: string) {
+    setItensOrcamento((prev) => prev.filter((item) => item.peca.id !== pecaId));
+  }
+
+  function quantidadeNoOrcamento(pecaId: string) {
+    const item = itensOrcamento.find((i) => i.peca.id === pecaId);
+    return item ? item.quantidade : 0;
+  }
+
+  async function aoClicarNaImagem(e: MouseEvent<HTMLDivElement>) {
+    if (!modoMapeamento || !supabase || !vistaAtiva || !pecaParaMapear) return;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = Number((((e.clientX - rect.left) / rect.width) * 100).toFixed(2));
+    const y = Number((((e.clientY - rect.top) / rect.height) * 100).toFixed(2));
+
+    const { data, error } = await supabase
+      .from('vista_hotspots')
+      .insert({
+        vista_id: vistaAtiva.id,
+        peca_id: pecaParaMapear,
+        pos_x: x,
+        pos_y: y,
+        label: labelParaMapear || null,
+      })
+      .select()
+      .single();
+
+    if (!error && data) {
+      setHotspots((prev) => [...prev, data]);
+      mostrarAviso(`Ponto salvo na foto (${x}%, ${y}%)`);
+    } else {
+      mostrarAviso('Erro ao salvar ponto. Verifique as colunas de vista_hotspots.');
+    }
+  }
+
+  const totalUnidades = itensOrcamento.reduce((acc, i) => acc + i.quantidade, 0);
+  const possuiAlgumPreco = itensOrcamento.some(
+    (i) => typeof i.peca.preco_referencia === 'number' && i.peca.preco_referencia > 0
   );
+  const valorTotalGeral = itensOrcamento.reduce((acc, i) => {
+    const unit = i.peca.preco_referencia ?? 0;
+    return acc + unit * i.quantidade;
+  }, 0);
+
+  function gerarLinkWhatsAppOrcamento() {
+    if (!equipamento) return '#';
+    const linhas = itensOrcamento.map((item, idx) => {
+      const unit = item.peca.preco_referencia ?? 0;
+      const precoTxt =
+        unit > 0
+          ? ` | Unit: ${formatarMoeda(unit)} | Sub: ${formatarMoeda(unit * item.quantidade)}`
+          : ' | Valor: sob consulta';
+      return `${idx + 1}. ${item.quantidade}x ${item.peca.codigo_fabricante} - ${item.peca.nome}${precoTxt}`;
+    });
+
+    const totalTxt = possuiAlgumPreco
+      ? `\n\nTotal geral: ${formatarMoeda(valorTotalGeral)}`
+      : '\n\nValores: a confirmar pela loja.';
+
+    const texto = `Olá, CIAL! Gostaria de solicitar orçamento para o equipamento *${equipamento.marca} ${equipamento.modelo}*:\n\n${linhas.join('\n')}${totalTxt}`;
+    return `https://wa.me/5561996539692?text=${encodeURIComponent(texto)}`;
+  }
 
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
+    <main className="min-h-screen bg-slate-50 text-slate-900 pb-24">
+      {avisoToast && (
+        <div className="fixed top-4 right-4 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-lg shadow-lg">
+          {avisoToast}
+        </div>
+      )}
+
       <header className="bg-orange-600 text-white shadow-sm">
         <div className="max-w-6xl mx-auto px-4 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -106,15 +271,24 @@ function EquipamentoConteudo() {
               </p>
             </div>
           </div>
-          <a
-            href="https://wa.me/5561996539692"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 bg-white text-orange-700 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-orange-50 transition"
-          >
-            <Phone className="w-4 h-4" />
-            Orçamento no WhatsApp
-          </a>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setMostrarOrcamento(true)}
+              className="inline-flex items-center justify-center gap-2 bg-orange-700 hover:bg-orange-800 text-white font-semibold px-4 py-2 rounded-lg text-sm transition"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              Orçamento ({totalUnidades})
+            </button>
+            <a
+              href="https://wa.me/5561996539692"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 bg-white text-orange-700 font-semibold px-4 py-2 rounded-lg text-sm hover:bg-orange-50 transition"
+            >
+              <Phone className="w-4 h-4" />
+              WhatsApp
+            </a>
+          </div>
         </div>
       </header>
 
@@ -154,7 +328,48 @@ function EquipamentoConteudo() {
               </div>
             ) : (
               <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-                <h3 className="text-base font-bold text-slate-900 mb-3">Vistas Explodidas</h3>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                  <h3 className="text-base font-bold text-slate-900">Vistas Explodidas</h3>
+                  <button
+                    onClick={() => setModoMapeamento((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                      modoMapeamento
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    {modoMapeamento ? 'Sair do modo mapear foto' : 'Mapear cliques na foto'}
+                  </button>
+                </div>
+
+                {modoMapeamento && (
+                  <div className="mb-4 p-3 rounded-lg bg-orange-50 border border-orange-200 flex flex-col sm:flex-row gap-2 sm:items-center">
+                    <select
+                      value={pecaParaMapear}
+                      onChange={(e) => setPecaParaMapear(e.target.value)}
+                      className="flex-1 text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2"
+                    >
+                      <option value="">1. Escolha a peça para vincular...</option>
+                      {pecas.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.codigo_fabricante} — {p.nome}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={labelParaMapear}
+                      onChange={(e) => setLabelParaMapear(e.target.value)}
+                      placeholder="Nº na foto (ex: 15)"
+                      className="w-full sm:w-36 text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2"
+                    />
+                    <span className="text-[11px] text-orange-800 font-medium">
+                      2. Clique no número da imagem abaixo
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap gap-2 mb-4">
                   {vistas.map((v) => (
                     <button
@@ -173,11 +388,42 @@ function EquipamentoConteudo() {
 
                 {vistaAtiva && (
                   <div className="border border-slate-200 rounded-lg bg-white overflow-auto p-2">
-                    <img
-                      src={vistaAtiva.imagem_url}
-                      alt={vistaAtiva.titulo}
-                      className="w-full max-w-4xl mx-auto h-auto"
-                    />
+                    <div
+                      className={`relative w-full max-w-4xl mx-auto ${
+                        modoMapeamento && pecaParaMapear ? 'cursor-crosshair' : ''
+                      }`}
+                      onClick={aoClicarNaImagem}
+                    >
+                      <img
+                        src={vistaAtiva.imagem_url}
+                        alt={vistaAtiva.titulo}
+                        className="w-full h-auto block select-none"
+                      />
+                      {hotspots.map((h) => {
+                        const peca = pecas.find((p) => p.id === h.peca_id);
+                        if (!peca) return null;
+                        const qtd = quantidadeNoOrcamento(peca.id);
+                        return (
+                          <button
+                            key={h.id}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              adicionarAoOrcamento(peca);
+                            }}
+                            style={{ left: `${h.pos_x}%`, top: `${h.pos_y}%` }}
+                            title={`Incluir no orçamento: ${peca.codigo_fabricante} - ${peca.nome}`}
+                            className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-[11px] font-bold flex items-center justify-center shadow-md border-2 transition hover:scale-110 ${
+                              qtd > 0
+                                ? 'bg-emerald-600 text-white border-white'
+                                : 'bg-orange-600/90 text-white border-white hover:bg-orange-700'
+                            }`}
+                          >
+                            {h.label || '+'}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -185,9 +431,15 @@ function EquipamentoConteudo() {
 
             <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-                <h3 className="text-base font-bold text-slate-900">
-                  Peças ({pecasFiltradas.length})
-                </h3>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Peças ({pecasFiltradas.length})
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Clique no número da foto, no código de fábrica ou no botão para incluir no
+                    orçamento.
+                  </p>
+                </div>
                 <div className="relative w-full sm:w-80">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                   <input
@@ -206,29 +458,53 @@ function EquipamentoConteudo() {
                     <tr className="border-b border-slate-200 text-slate-500">
                       <th className="py-2 pr-4 font-semibold">Código</th>
                       <th className="py-2 pr-4 font-semibold">Descrição da peça</th>
-                      <th className="py-2 font-semibold text-right">Ação</th>
+                      <th className="py-2 pr-4 font-semibold text-right whitespace-nowrap">
+                        Unitário
+                      </th>
+                      <th className="py-2 font-semibold text-right">Orçamento</th>
                     </tr>
                   </thead>
                   <tbody>
                     {pecasFiltradas.map((p) => {
-                      const msg = encodeURIComponent(
-                        `Olá, gostaria de consultar preço/estoque da peça ${p.codigo_fabricante} - ${p.nome} (${equipamento.modelo}).`
-                      );
+                      const qtd = quantidadeNoOrcamento(p.id);
+                      const temPreco =
+                        typeof p.preco_referencia === 'number' && p.preco_referencia > 0;
                       return (
                         <tr key={p.id} className="border-b border-slate-100 hover:bg-slate-50">
-                          <td className="py-2.5 pr-4 font-mono text-xs font-semibold text-slate-700 whitespace-nowrap">
-                            {p.codigo_fabricante}
+                          <td className="py-2.5 pr-4 whitespace-nowrap">
+                            <button
+                              onClick={() => adicionarAoOrcamento(p)}
+                              title="Clique para incluir esta peça no orçamento"
+                              className="font-mono text-xs font-semibold text-orange-700 hover:text-orange-900 hover:underline"
+                            >
+                              {p.codigo_fabricante}
+                            </button>
                           </td>
                           <td className="py-2.5 pr-4 text-slate-800">{p.nome}</td>
+                          <td className="py-2.5 pr-4 text-right text-xs text-slate-600 whitespace-nowrap">
+                            {temPreco ? formatarMoeda(p.preco_referencia!) : 'Sob consulta'}
+                          </td>
                           <td className="py-2.5 text-right whitespace-nowrap">
-                            <a
-                              href={`https://wa.me/5561996539692?text=${msg}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-orange-600 hover:text-orange-800"
+                            <button
+                              onClick={() => adicionarAoOrcamento(p)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                                qtd > 0
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  : 'bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200'
+                              }`}
                             >
-                              Cotar no WhatsApp
-                            </a>
+                              {qtd > 0 ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  No orçamento ({qtd})
+                                </>
+                              ) : (
+                                <>
+                                  <Plus className="w-3.5 h-3.5" />
+                                  Incluir
+                                </>
+                              )}
+                            </button>
                           </td>
                         </tr>
                       );
@@ -240,6 +516,141 @@ function EquipamentoConteudo() {
           </div>
         )}
       </section>
+
+      {totalUnidades > 0 && !mostrarOrcamento && (
+        <div className="fixed bottom-4 left-4 right-4 z-40 max-w-2xl mx-auto">
+          <div className="bg-slate-900 text-white rounded-xl shadow-lg px-4 py-3 flex items-center justify-between gap-4">
+            <div className="text-sm">
+              <span className="font-bold">{totalUnidades}</span>{' '}
+              {totalUnidades === 1 ? 'item selecionado' : 'itens selecionados'}
+              {possuiAlgumPreco && (
+                <span className="text-slate-300 ml-2">
+                  • {formatarMoeda(valorTotalGeral)}
+                </span>
+              )}
+            </div>
+            <button
+              onClick={() => setMostrarOrcamento(true)}
+              className="bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm px-4 py-2 rounded-lg transition inline-flex items-center gap-2"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              Ver orçamento
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mostrarOrcamento && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex justify-end">
+          <div className="bg-white w-full max-w-lg h-full flex flex-col shadow-2xl">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Orçamento de Peças</h3>
+                {equipamento && (
+                  <p className="text-xs text-slate-500">
+                    {equipamento.marca} {equipamento.modelo}
+                  </p>
+                )}
+              </div>
+              <button
+                onClick={() => setMostrarOrcamento(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5">
+              {itensOrcamento.length === 0 ? (
+                <div className="text-center py-12 text-slate-500 text-sm">
+                  Nenhuma peça incluída ainda. Clique em um número na foto, no código de fábrica ou
+                  em <strong>+ Incluir</strong>.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {itensOrcamento.map(({ peca, quantidade }) => {
+                    const unit = peca.preco_referencia ?? 0;
+                    const temPreco = unit > 0;
+                    return (
+                      <div
+                        key={peca.id}
+                        className="border border-slate-200 rounded-xl p-3 flex flex-col gap-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-mono text-xs font-semibold text-orange-700">
+                              {peca.codigo_fabricante}
+                            </div>
+                            <div className="text-sm font-medium text-slate-900">{peca.nome}</div>
+                          </div>
+                          <button
+                            onClick={() => removerItem(peca.id)}
+                            className="text-slate-400 hover:text-red-600 p-1"
+                            title="Remover item"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                          <div className="inline-flex items-center border border-slate-200 rounded-lg">
+                            <button
+                              onClick={() => alterarQuantidade(peca.id, -1)}
+                              className="px-2 py-1 hover:bg-slate-100 text-slate-700"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="px-3 text-sm font-semibold">{quantidade}</span>
+                            <button
+                              onClick={() => alterarQuantidade(peca.id, 1)}
+                              className="px-2 py-1 hover:bg-slate-100 text-slate-700"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="text-right text-xs">
+                            <div className="text-slate-500">
+                              Unit: {temPreco ? formatarMoeda(unit) : 'Sob consulta'}
+                            </div>
+                            <div className="font-bold text-slate-900">
+                              {temPreco ? formatarMoeda(unit * quantidade) : '—'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {itensOrcamento.length > 0 && (
+              <div className="p-5 border-t border-slate-200 bg-slate-50 space-y-3">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-slate-600">Total de itens</span>
+                  <span className="font-semibold text-slate-900">{totalUnidades} un.</span>
+                </div>
+                <div className="flex items-center justify-between text-base">
+                  <span className="font-bold text-slate-900">Total geral</span>
+                  <span className="font-bold text-orange-700">
+                    {possuiAlgumPreco ? formatarMoeda(valorTotalGeral) : 'Sob consulta'}
+                  </span>
+                </div>
+                <a
+                  href={gerarLinkWhatsAppOrcamento()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 rounded-xl text-sm transition"
+                >
+                  <Phone className="w-4 h-4" />
+                  Enviar orçamento completo no WhatsApp
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }
