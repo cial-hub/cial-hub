@@ -797,6 +797,7 @@ function EquipamentoConteudo() {
                   Enviar orçamento completo no WhatsApp
                 </a>
                 <LevarParaOficina
+                  equipamento={equipamento}
                   itens={itensOrcamento.map((i) => ({ pecaId: i.peca.id, quantidade: i.quantidade }))}
                 />
               </div>

@@ -6,7 +6,16 @@ import { useRouter } from 'next/navigation';
 import { ChevronRight, Plus, Search } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import FormularioDaOrdem from './FormularioDaOrdem';
-import { BOTAO, COLUNAS_ORDEM, DadosDaOrdem, Ordem, formatarData, limparBusca } from './comum';
+import {
+  BOTAO,
+  COLUNAS_ORDEM,
+  DadosDaOrdem,
+  NUMERO_REPETIDO,
+  Ordem,
+  descreverMaquina,
+  formatarData,
+  limparBusca,
+} from './comum';
 
 const LIMITE = 100;
 
@@ -20,8 +29,7 @@ export default function ListaDeOrdens() {
   const [criando, setCriando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erroAoSalvar, setErroAoSalvar] = useState('');
-  // OS já lançadas com o mesmo número: a pessoa decide se abre ou se lança outra
-  const [repetidas, setRepetidas] = useState<{ numero: string; ordens: Ordem[] } | null>(null);
+  const [repetida, setRepetida] = useState<Ordem | null>(null);
 
   const termo = limparBusca(busca);
 
@@ -52,32 +60,28 @@ export default function ListaDeOrdens() {
     if (!supabase || salvando) return;
     setSalvando(true);
     setErroAoSalvar('');
-    const falhou = () => {
-      setSalvando(false);
-      setErroAoSalvar('Não foi possível salvar. Confira a internet e tente de novo.');
-    };
-
-    if (repetidas?.numero !== dados.numero) {
-      const { data, error } = await supabase
-        .from('ordens_servico')
-        .select(COLUNAS_ORDEM)
-        .eq('numero', dados.numero)
-        .returns<Ordem[]>();
-      if (error) return falhou();
-      if (data.length > 0) {
-        setRepetidas({ numero: dados.numero, ordens: data });
-        setSalvando(false);
-        return;
-      }
-    }
-
+    setRepetida(null);
     const { data, error } = await supabase
       .from('ordens_servico')
       .insert(dados)
       .select('id')
       .single();
-    if (error) return falhou();
-    router.push(`/oficina?id=${data.id}`);
+    if (!error) {
+      router.push(`/oficina?id=${data.id}`);
+      return;
+    }
+    if (error.code === NUMERO_REPETIDO) {
+      const { data: existente } = await supabase
+        .from('ordens_servico')
+        .select(COLUNAS_ORDEM)
+        .eq('numero', dados.numero)
+        .maybeSingle<Ordem>();
+      setRepetida(existente);
+      if (!existente) setErroAoSalvar('Este número já foi lançado.');
+    } else {
+      setErroAoSalvar('Não foi possível salvar. Confira a internet e tente de novo.');
+    }
+    setSalvando(false);
   }
 
   if (criando) {
@@ -85,30 +89,24 @@ export default function ListaDeOrdens() {
       <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm max-w-2xl">
         <h2 className="text-lg font-bold mb-4">Lançar OS da etiqueta</h2>
         <FormularioDaOrdem
-          rotuloSalvar={repetidas ? 'Salvar mesmo assim' : 'Salvar e incluir peças'}
+          rotuloSalvar="Salvar e incluir peças"
           salvando={salvando}
           aoSalvar={criar}
           aoCancelar={() => {
             setCriando(false);
-            setRepetidas(null);
+            setRepetida(null);
             setErroAoSalvar('');
           }}
         >
-          {repetidas && (
-            <div role="alert" className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm">
-              <p className="font-semibold text-amber-900">
-                O número {repetidas.numero} já foi lançado. Confira antes de salvar de novo:
-              </p>
-              <ul className="mt-1 space-y-1">
-                {repetidas.ordens.map((o) => (
-                  <li key={o.id}>
-                    <Link href={`/oficina?id=${o.id}`} className="text-orange-700 underline">
-                      Abrir {[o.numero, o.maquina, o.cliente_nome].filter(Boolean).join(' • ')}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {repetida && (
+            <p role="alert" className="rounded-lg bg-amber-50 border border-amber-300 text-amber-900 p-3 text-sm">
+              <strong>A OS {repetida.numero} já foi lançada.</strong> Confira o número ou{' '}
+              <Link href={`/oficina?id=${repetida.id}`} className="font-semibold underline">
+                abra a OS de{' '}
+                {[descreverMaquina(repetida), repetida.cliente_nome].filter(Boolean).join(' • ')}
+              </Link>
+              .
+            </p>
           )}
           {erroAoSalvar && (
             <p role="alert" className="text-sm text-red-700">
@@ -194,7 +192,7 @@ export default function ListaDeOrdens() {
                   <span className="text-xl font-bold w-20 shrink-0">{o.numero}</span>
                   <span className="flex-1 min-w-0">
                     <span className="block font-medium truncate">
-                      {[o.maquina, o.modelo].filter(Boolean).join(' • ')}
+                      {descreverMaquina(o)}
                     </span>
                     <span className="block text-sm text-slate-600 truncate">
                       {[formatarData(o.data_etiqueta), o.cliente_nome].filter(Boolean).join(' • ')}

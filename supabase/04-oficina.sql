@@ -1,19 +1,22 @@
 -- Aba Oficina: ordens de serviço (número da etiqueta) e as peças de cada uma.
 -- Só acrescenta tabelas novas; pode rodar antes de publicar o site.
+-- Precisa da função public.minha_loja(), criada junto com o acesso por loja.
 
 create table public.ordens_servico (
   id uuid primary key default gen_random_uuid(),
-  -- Sem "unique": ainda não sabemos se duas lojas podem repetir o número. O site avisa.
+  -- Vem do acesso de quem entrou. Lojas diferentes podem repetir o número da OS.
+  loja text not null default public.minha_loja(),
   numero text not null check (numero ~ '^[0-9]{1,20}$'),
   data_etiqueta date not null default current_date,
-  maquina text not null check (btrim(maquina) <> ''),
+  -- Só o número é obrigatório, para o lançamento ser rápido
+  maquina text check (btrim(maquina) <> ''),
   modelo text,
   cliente_nome text,
   observacoes text,
   situacao text not null default 'aberta' check (situacao in ('aberta', 'lancada')),
-  criado_em timestamptz not null default now()
+  criado_em timestamptz not null default now(),
+  unique (loja, numero)
 );
-create index on public.ordens_servico (numero);
 
 create table public.ordem_servico_itens (
   id uuid primary key default gen_random_uuid(),
@@ -37,10 +40,14 @@ alter table public.ordem_servico_itens enable row level security;
 revoke all on public.ordens_servico, public.ordem_servico_itens from anon, authenticated;
 grant select, insert, update, delete on public.ordens_servico, public.ordem_servico_itens
   to authenticated;
-create policy "Equipe com acesso" on public.ordens_servico for all to authenticated
-  using ((select public.tem_acesso_catalogo())) with check ((select public.tem_acesso_catalogo()));
-create policy "Equipe com acesso" on public.ordem_servico_itens for all to authenticated
-  using ((select public.tem_acesso_catalogo())) with check ((select public.tem_acesso_catalogo()));
+-- Cada loja só vê e grava as próprias OS
+create policy "OS da propria loja" on public.ordens_servico for all to authenticated
+  using ((select public.tem_acesso_catalogo()) and loja = (select public.minha_loja()))
+  with check ((select public.tem_acesso_catalogo()) and loja = (select public.minha_loja()));
+-- A consulta abaixo passa pela regra acima, então só acha OS da própria loja
+create policy "Itens das OS da propria loja" on public.ordem_servico_itens for all to authenticated
+  using (exists (select 1 from public.ordens_servico o where o.id = ordem_id))
+  with check (exists (select 1 from public.ordens_servico o where o.id = ordem_id));
 
 -- Inclui peças do catálogo de uma vez só. Peça que já está na OS soma a quantidade
 -- e volta a ficar "por lançar". p_itens: [{"peca_id": "...", "quantidade": 2}]

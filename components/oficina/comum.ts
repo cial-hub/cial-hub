@@ -2,7 +2,7 @@ export interface Ordem {
   id: string;
   numero: string;
   data_etiqueta: string;
-  maquina: string;
+  maquina: string | null;
   modelo: string | null;
   cliente_nome: string | null;
   observacoes: string | null;
@@ -14,6 +14,9 @@ export type DadosDaOrdem = Omit<Ordem, 'id' | 'situacao'>;
 export const COLUNAS_ORDEM =
   'id, numero, data_etiqueta, maquina, modelo, cliente_nome, observacoes, situacao';
 
+// Código do Postgres para número de OS que já existe
+export const NUMERO_REPETIDO = '23505';
+
 export const CAMPO =
   'mt-1 w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-base font-normal text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500';
 
@@ -22,6 +25,16 @@ export const BOTAO =
 
 export const BOTAO_CLARO =
   'inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 border border-slate-300 font-semibold px-4 py-2.5 rounded-lg text-sm transition';
+
+// Compara modelos sem ligar para maiúsculas, espaços e hífens: "ms-250" = "MS 250"
+export function mesmoTexto(a: string | null, b: string | null) {
+  const simples = (t: string | null) => (t ?? '').toUpperCase().replace(/[\s-]/g, '');
+  return simples(a) === simples(b);
+}
+
+export function descreverMaquina(o: { maquina: string | null; modelo: string | null }) {
+  return [o.maquina, o.modelo].filter(Boolean).join(' • ') || 'Máquina não informada';
+}
 
 export function formatarMoeda(valor: number) {
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });

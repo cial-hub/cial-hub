@@ -12,10 +12,13 @@ import {
   BOTAO_CLARO,
   COLUNAS_ORDEM,
   DadosDaOrdem,
+  NUMERO_REPETIDO,
   Ordem,
+  descreverMaquina,
   formatarData,
   formatarMoeda,
   lerNumero,
+  mesmoTexto,
 } from './comum';
 
 interface Item {
@@ -91,8 +94,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
     async function procurar() {
       if (!supabase || !modelo) return;
       const { data } = await supabase.from('equipamentos').select('id, modelo').eq('ativo', true);
-      const simples = (t: string) => t.toLowerCase().replace(/[\s-]/g, '');
-      const achado = data?.find((e) => simples(e.modelo) === simples(modelo));
+      const achado = data?.find((e) => mesmoTexto(e.modelo, modelo));
       if (!cancelado && achado) setEquipamentoId(achado.id);
     }
     procurar();
@@ -111,7 +113,13 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
       .select(COLUNAS_ORDEM)
       .single<Ordem>();
     setSalvando(false);
-    setErro(error ? FALHA : '');
+    setErro(
+      !error
+        ? ''
+        : error.code === NUMERO_REPETIDO
+          ? 'Já existe outra OS com este número. Confira a etiqueta.'
+          : FALHA
+    );
     if (error) return;
     setOrdem(data);
     setEditando(false);
@@ -228,8 +236,8 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
                   </span>
                 )}
               </div>
-              <p className="font-medium mt-1">
-                {[ordem.maquina, ordem.modelo].filter(Boolean).join(' • ')}
+              <p className="text-xl font-bold text-orange-700 mt-1">
+                {descreverMaquina(ordem)}
               </p>
               <p className="text-sm text-slate-600">
                 {[formatarData(ordem.data_etiqueta), ordem.cliente_nome]

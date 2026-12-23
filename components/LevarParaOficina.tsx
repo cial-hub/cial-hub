@@ -1,109 +1,182 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ClipboardList } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import {
+  COLUNAS_ORDEM,
+  Ordem,
+  descreverMaquina,
+  mesmoTexto,
+} from '@/components/oficina/comum';
 
-interface OrdemAberta {
-  id: string;
-  numero: string;
-  maquina: string;
-  cliente_nome: string | null;
-}
-
-// Copia as peças escolhidas no catálogo para uma OS aberta da oficina.
-// O endereço pode trazer ?os=, quando a pessoa abriu o catálogo a partir de uma OS.
+// Leva as peças escolhidas no catálogo para a OS da oficina. A pessoa só digita o
+// número da etiqueta: o modelo é o da máquina aberta na tela. Se a OS já existe com
+// outra máquina, avisa antes de misturar.
 export default function LevarParaOficina({
+  equipamento,
   itens,
 }: {
+  equipamento: { categoria: string; modelo: string } | null;
   itens: { pecaId: string; quantidade: number }[];
 }) {
   const router = useRouter();
+  // Vem no endereço quando o catálogo foi aberto a partir de uma OS
   const osDoEndereco = useSearchParams().get('os') || '';
-  const [ordens, setOrdens] = useState<OrdemAberta[] | null>(null);
-  const [escolhida, setEscolhida] = useState('');
+  const [numero, setNumero] = useState('');
+  const [busca, setBusca] = useState<{ numero: string; ordem: Ordem | null } | null>(null);
+  const [tentativa, setTentativa] = useState(0);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
 
   useEffect(() => {
     async function carregar() {
-      if (!supabase) return;
-      const { data, error } = await supabase
+      if (!supabase || !osDoEndereco) return;
+      const { data } = await supabase
         .from('ordens_servico')
-        .select('id, numero, maquina, cliente_nome')
-        .eq('situacao', 'aberta')
-        .order('criado_em', { ascending: false });
-      if (error) {
-        setErro('Não foi possível carregar as OS da oficina.');
-        return;
-      }
-      setOrdens(data);
-      if (data.some((o) => o.id === osDoEndereco)) setEscolhida(osDoEndereco);
+        .select('numero')
+        .eq('id', osDoEndereco)
+        .maybeSingle();
+      if (data) setNumero((atual) => atual || data.numero);
     }
     carregar();
   }, [osDoEndereco]);
 
-  async function levar() {
-    if (!supabase || !escolhida || enviando) return;
+  useEffect(() => {
+    if (!numero) return;
+    let cancelado = false;
+    const espera = setTimeout(async () => {
+      if (!supabase) return;
+      const { data, error } = await supabase
+        .from('ordens_servico')
+        .select(COLUNAS_ORDEM)
+        .eq('numero', numero)
+        .maybeSingle<Ordem>();
+      if (cancelado) return;
+      if (error) setErro('Não foi possível procurar a OS. Confira a internet e tente de novo.');
+      else setBusca({ numero, ordem: data });
+    }, 300);
+    return () => {
+      cancelado = true;
+      clearTimeout(espera);
+    };
+  }, [numero, tentativa]);
+
+  if (!equipamento) return null;
+
+  // Vale só a resposta do número que está no campo agora
+  const resposta = numero && busca?.numero === numero ? busca : null;
+  const nova = resposta !== null && resposta.ordem === null;
+  const ordem = resposta?.ordem?.situacao === 'aberta' ? resposta.ordem : undefined;
+  const jaLancada = resposta?.ordem?.situacao === 'lancada' ? resposta.ordem : undefined;
+  const maquinaDiferente =
+    ordem !== undefined &&
+    (ordem.modelo
+      ? !mesmoTexto(ordem.modelo, equipamento.modelo)
+      : ordem.maquina !== null && !mesmoTexto(ordem.maquina, equipamento.categoria));
+
+  async function levar(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase || !equipamento || enviando || !(ordem || nova)) return;
     setEnviando(true);
     setErro('');
-    const { error } = await supabase.rpc('incluir_pecas_na_os', {
-      p_ordem: escolhida,
-      p_itens: itens.map((i) => ({ peca_id: i.pecaId, quantidade: i.quantidade })),
-    });
-    if (error) {
+    const daTela = { maquina: equipamento.categoria.trim(), modelo: equipamento.modelo.trim() };
+
+    let id = ordem?.id;
+    let falhou = false;
+    if (!id) {
+      const { data, error } = await supabase
+        .from('ordens_servico')
+        .insert({ numero, data_etiqueta: new Date().toLocaleDateString('sv-SE'), ...daTela })
+        .select('id')
+        .single();
+      falhou = Boolean(error);
+      id = data?.id;
+    } else if (ordem && !ordem.modelo && !maquinaDiferente) {
+      const { error } = await supabase.from('ordens_servico').update(daTela).eq('id', id);
+      falhou = Boolean(error);
+    }
+    if (!falhou) {
+      const { error } = await supabase.rpc('incluir_pecas_na_os', {
+        p_ordem: id,
+        p_itens: itens.map((i) => ({ peca_id: i.pecaId, quantidade: i.quantidade })),
+      });
+      falhou = Boolean(error);
+    }
+    if (falhou) {
       setEnviando(false);
+      // Procura de novo: a OS pode ter sido criada agora, aqui ou em outro aparelho
+      setTentativa((t) => t + 1);
       setErro('Não foi possível levar as peças. Confira a internet e tente de novo.');
       return;
     }
-    router.push(`/oficina?id=${escolhida}`);
+    router.push(`/oficina?id=${id}`);
   }
 
   return (
-    <div className="border-t border-slate-200 pt-3 space-y-2">
+    <form onSubmit={levar} className="border-t border-slate-200 pt-3 space-y-2">
       <label htmlFor="os-oficina" className="block text-sm font-semibold text-slate-900">
-        Levar para uma OS da oficina
+        Levar para a oficina: número da etiqueta da OS
       </label>
-      {ordens?.length === 0 ? (
-        <p className="text-sm text-slate-600">
-          Nenhuma OS aberta.{' '}
-          <Link href="/oficina" className="font-semibold text-orange-700 underline">
-            Lançar uma OS
-          </Link>
-        </p>
-      ) : (
-        <div className="flex gap-2">
-          <select
-            id="os-oficina"
-            value={escolhida}
-            onChange={(e) => setEscolhida(e.target.value)}
-            className="flex-1 min-w-0 text-sm bg-white border border-slate-300 rounded-lg px-2.5 py-2.5"
-          >
-            <option value="">{ordens ? 'Escolha a OS...' : 'Carregando...'}</option>
-            {ordens?.map((o) => (
-              <option key={o.id} value={o.id}>
-                {[o.numero, o.maquina, o.cliente_nome].filter(Boolean).join(' • ')}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={levar}
-            disabled={!escolhida || enviando}
-            className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-700 disabled:opacity-50 text-white font-semibold px-4 rounded-lg text-sm transition"
-          >
-            <ClipboardList className="w-4 h-4" />
-            {enviando ? 'Levando...' : 'Levar'}
-          </button>
-        </div>
-      )}
+      <div className="flex gap-2">
+        <input
+          id="os-oficina"
+          required
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={20}
+          value={numero}
+          onChange={(e) => {
+            setErro('');
+            setNumero(e.target.value.replace(/\D/g, ''));
+          }}
+          className="flex-1 min-w-0 text-lg font-bold bg-white border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-orange-500"
+        />
+        <button
+          type="submit"
+          disabled={!(ordem || nova) || enviando}
+          className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-700 disabled:opacity-50 text-white font-semibold px-4 rounded-lg text-sm transition"
+        >
+          <ClipboardList className="w-4 h-4" />
+          {enviando ? 'Levando...' : maquinaDiferente ? 'Levar mesmo assim' : 'Levar'}
+        </button>
+      </div>
+
+      <div role="status" className="text-sm">
+        {nova && (
+          <p className="text-slate-700">
+            OS nova: <strong>{numero}</strong>, máquina <strong>{equipamento.modelo}</strong>.
+            Confira com a etiqueta.
+          </p>
+        )}
+        {ordem && !maquinaDiferente && (
+          <p className="text-emerald-800">
+            OS {ordem.numero} encontrada:{' '}
+            {[descreverMaquina(ordem), ordem.cliente_nome].filter(Boolean).join(' • ')}
+          </p>
+        )}
+        {ordem && maquinaDiferente && (
+          <p className="rounded-lg bg-amber-50 border border-amber-300 text-amber-900 p-2">
+            <strong>Atenção:</strong> a OS {ordem.numero} é de {descreverMaquina(ordem)}, mas estas
+            peças são da {equipamento.modelo}. Confira a etiqueta.
+          </p>
+        )}
+        {jaLancada && (
+          <p className="text-amber-900">
+            A OS {jaLancada.numero} já foi passada para o sistema.{' '}
+            <Link href={`/oficina?id=${jaLancada.id}`} className="font-semibold underline">
+              Abrir para conferir
+            </Link>
+          </p>
+        )}
+      </div>
       {erro && (
         <p role="alert" className="text-sm text-red-700">
           {erro}
         </p>
       )}
-    </div>
+    </form>
   );
 }
