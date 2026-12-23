@@ -91,6 +91,16 @@ export function buscarMaquinas(maquinas: Maquina[], busca: string) {
   });
 }
 
+// Máquinas escolhidas pela CIAL para representar o tipo no botão
+const MODELOS_DE_CAPA = ['ms 162', 'fs 161'];
+
+// Sem a escolhida, vale a primeira máquina do tipo que tiver foto
+export function fotoDoTipo(tipo: Grupo) {
+  const comFoto = tipo.maquinas.filter((m) => m.foto_capa_url);
+  const capa = comFoto.find((m) => MODELOS_DE_CAPA.includes(normalizar(m.modelo)));
+  return (capa ?? comFoto[0])?.foto_capa_url;
+}
+
 export function linkDoCatalogo(pagina: string, marca?: string, tipo?: string) {
   const filtro = new URLSearchParams();
   if (marca) filtro.set('marca', normalizar(marca));

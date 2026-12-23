@@ -3,12 +3,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ChevronRight, Search } from 'lucide-react';
+import { ChevronRight, LayoutGrid, Search, Wrench } from 'lucide-react';
 import {
+  Grupo,
   Maquina,
   agruparPorMarca,
   agruparPorTipo,
   buscarMaquinas,
+  fotoDoTipo,
   linkDoCatalogo,
   logoDaMarca,
 } from '@/lib/catalogo';
@@ -65,9 +67,49 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
           aria-current={ativa ? 'true' : undefined}
           className={`flex items-center justify-between gap-3 rounded-lg border font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 ${forma} ${cores}`}
         >
-          {logo ? <img src={logo} alt={texto} className="h-6 max-w-[9rem] object-contain" /> : texto}
+          {logo ? <img src={logo} alt={texto} className="h-10 max-w-[9rem] object-contain" /> : texto}
           <span className={`text-sm font-normal ${escuro ? 'text-slate-300' : 'text-slate-500'}`}>
             {total}
+          </span>
+        </Link>
+      </li>
+    );
+  }
+
+  const tiposComFoto = tipos.some((t) => fotoDoTipo(t));
+
+  function opcaoDeTipo(t?: Grupo) {
+    const nome = t?.nome ?? 'Todos';
+    const total = t?.maquinas.length ?? daMarca.length;
+    const ativa = !buscando && t === tipo;
+    const href = linkDoCatalogo(pagina, marca?.chave, t?.chave);
+    // Sem nenhuma foto cadastrada, os botões ficam baixos, só com o nome
+    if (!tiposComFoto) return opcao(nome, total, ativa, href, 'h-full px-3 py-3');
+    const foto = t && fotoDoTipo(t);
+    const Icone = t ? Wrench : LayoutGrid;
+    return (
+      <li key={href}>
+        <Link
+          href={href}
+          scroll={false}
+          onClick={() => setBusca('')}
+          aria-current={ativa ? 'true' : undefined}
+          className={`h-full flex flex-col rounded-lg border bg-white p-3 font-semibold text-slate-800 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 ${
+            ativa
+              ? 'border-slate-900 ring-2 ring-slate-900'
+              : 'border-slate-300 hover:border-orange-500 hover:text-orange-700'
+          }`}
+        >
+          <span className="h-28 sm:h-36 flex items-center justify-center">
+            {foto ? (
+              <img src={foto} alt="" className="max-h-full max-w-full object-contain" />
+            ) : (
+              <Icone className="w-10 h-10 text-slate-300" />
+            )}
+          </span>
+          <span className="mt-3 flex items-center justify-between gap-2">
+            {nome}
+            <span className="text-sm font-normal text-slate-500">{total}</span>
           </span>
         </Link>
       </li>
@@ -114,22 +156,8 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
       <nav aria-label="Tipos de equipamento" className="mt-6">
         <h2 className="text-lg font-bold mb-2">Equipamento</h2>
         <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-          {opcao(
-            'Todos',
-            daMarca.length,
-            !buscando && !tipo,
-            linkDoCatalogo(pagina, marca?.chave),
-            'h-full px-3 py-3'
-          )}
-          {tipos.map((t) =>
-            opcao(
-              t.nome,
-              t.maquinas.length,
-              t === tipo,
-              linkDoCatalogo(pagina, marca?.chave, t.chave),
-              'h-full px-3 py-3'
-            )
-          )}
+          {opcaoDeTipo()}
+          {tipos.map((t) => opcaoDeTipo(t))}
         </ul>
       </nav>
 
@@ -160,7 +188,7 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
                         <img
                           src={item.foto_capa_url}
                           alt=""
-                          className="w-20 h-20 object-contain shrink-0"
+                          className="w-24 h-24 object-contain shrink-0"
                         />
                       )}
                       <span className="flex-1 min-w-0">
