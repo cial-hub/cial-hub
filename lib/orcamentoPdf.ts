@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { LOGO_PNG, LOGO_PROPORCAO } from '@/lib/logoPdf';
 import {
   ExibicaoDePreco,
   Orcamento,
@@ -21,11 +22,15 @@ function cabecalho(doc: jsPDF, o: Orcamento, titulo: string, dados: [string, str
   const largura = doc.internal.pageSize.getWidth();
   doc.setFillColor(...LARANJA);
   doc.rect(0, 0, largura, 26, 'F');
+  // Placa branca: as letras pretas e verdes da logo somem no laranja
+  const alturaLogo = 17;
+  const larguraLogo = alturaLogo * LOGO_PROPORCAO;
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(MARGEM, 3, larguraLogo + 5, 20, 1.5, 1.5, 'F');
+  doc.addImage(LOGO_PNG, 'PNG', MARGEM + 2.5, 4.5, larguraLogo, alturaLogo, undefined, 'FAST');
   doc.setTextColor(255);
-  doc.setFont('helvetica', 'bold').setFontSize(20);
-  doc.text('CIAL', MARGEM, 13);
   doc.setFont('helvetica', 'normal').setFontSize(10);
-  doc.text(`Unidade ${o.unidade}`, MARGEM, 20);
+  doc.text(`Unidade ${o.unidade}`, MARGEM + larguraLogo + 9, 20);
   doc.setFont('helvetica', 'bold').setFontSize(14);
   doc.text(titulo, largura - MARGEM, 13, { align: 'right' });
   doc.setFont('helvetica', 'normal').setFontSize(10);

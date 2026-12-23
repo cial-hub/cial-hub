@@ -4,6 +4,7 @@ import { FormEvent, ReactNode, useCallback, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Lock, LogOut, Wrench } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import Logo from '@/components/Logo';
 
 // Fase de teste: uma senha única para a equipe, sempre neste usuário do Supabase.
 // Várias pessoas podem usar ao mesmo tempo; cada aparelho tem a sua própria sessão.
@@ -98,8 +99,8 @@ export default function Acesso({ children }: { children: ReactNode }) {
     <main className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="bg-orange-600 text-white px-6 py-5 flex items-center gap-3">
-          <Wrench className="w-7 h-7 shrink-0" />
-          <h1 className="text-lg font-bold tracking-tight">CIAL — Catálogo de Peças</h1>
+          <Logo />
+          <h1 className="text-lg font-bold tracking-tight">Catálogo de Peças</h1>
         </div>
 
         <div className="p-6">
