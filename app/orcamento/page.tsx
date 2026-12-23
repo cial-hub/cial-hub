@@ -237,6 +237,7 @@ function OrcamentoConteudo() {
   const [aviso, setAviso] = useState('');
   const [exibicao, setExibicao] = useState<ExibicaoDePreco>('por_peca');
   const [copiado, setCopiado] = useState(false);
+  const [whatsapp, setWhatsapp] = useState('');
   const agora = useAgora();
 
   const carregar = useCallback(async () => {
@@ -248,6 +249,7 @@ function OrcamentoConteudo() {
       .order('ordem', { referencedTable: 'orcamento_itens' })
       .maybeSingle<Orcamento>();
     setOrcamento(data);
+    setWhatsapp(data?.cliente_whatsapp ?? '');
     setCarregando(false);
   }, [id]);
 
@@ -262,7 +264,9 @@ function OrcamentoConteudo() {
     );
     if (localStorage.getItem(CHAVE_EXIBICAO) === 'so_total') setExibicao('so_total');
     const teste = new File([''], 'teste.pdf', { type: 'application/pdf' });
-    setPodeCompartilhar(Boolean(navigator.canShare?.({ files: [teste] })));
+    // No computador a janela de compartilhar não alcança o WhatsApp Web: lá o PDF vai como anexo
+    const celular = window.matchMedia('(pointer: coarse)').matches;
+    setPodeCompartilhar(celular && Boolean(navigator.canShare?.({ files: [teste] })));
   }, []);
 
   if (carregando) return <p className="text-slate-500 text-center py-12">Carregando orçamento...</p>;
@@ -277,7 +281,7 @@ function OrcamentoConteudo() {
   const vendaveis = itens.filter((i) => quantidadeAtendida(i) > 0);
   const situacao = situacaoDoOrcamento(o);
   const avisoPrazo = avisoDeEnvio(o, agora);
-  const telefone = numeroWhatsApp(o.cliente_whatsapp);
+  const telefone = numeroWhatsApp(whatsapp);
 
   // A tela muda na hora e o banco em seguida: assim, sair do campo de preço direto para
   // "Baixar PDF" já usa o preço novo. Se o banco recusar, volta ao que está gravado.
@@ -342,8 +346,10 @@ function OrcamentoConteudo() {
     );
   }
 
-  async function marcarEnviado() {
-    if (o.status === 'pendente') await mudarOrcamento({ status: 'enviado' });
+  async function salvarWhatsapp() {
+    const novo = whatsapp.trim() || null;
+    if (novo !== o.cliente_whatsapp && (!novo || telefone))
+      await mudarOrcamento({ cliente_whatsapp: novo });
   }
 
   async function compartilhar() {
@@ -356,9 +362,7 @@ function OrcamentoConteudo() {
     } catch (e) {
       if ((e as Error).name !== 'AbortError')
         setAviso('Não foi possível compartilhar. Use Baixar PDF.');
-      return;
     }
-    await marcarEnviado();
   }
 
   function abrirParaImprimir(doc: ReturnType<GeradorPdf['gerarPdf']>) {
@@ -369,7 +373,6 @@ function OrcamentoConteudo() {
   function imprimir() {
     if (!pdf) return;
     abrirParaImprimir(pdf.gerarPdf(o, exibicao));
-    marcarEnviado();
   }
 
   async function copiarCodigos() {
@@ -514,12 +517,37 @@ function OrcamentoConteudo() {
               liberar o envio.
             </p>
           ) : (
-            <p className="text-sm text-slate-600 mt-1">
-              {podeCompartilhar
-                ? 'Toque em Enviar PDF, escolha o WhatsApp e o cliente.'
-                : 'Baixe o PDF, abra a conversa e anexe o arquivo.'}
-            </p>
+            <ol className="list-decimal pl-5 text-sm text-slate-700 mt-1 space-y-0.5">
+              {podeCompartilhar ? (
+                <li>Toque em Enviar PDF, escolha o WhatsApp e o cliente.</li>
+              ) : (
+                <>
+                  <li>Clique em Baixar PDF.</li>
+                  <li>Clique em Abrir conversa no WhatsApp.</li>
+                  <li>
+                    Na conversa, clique no + (ou no clipe), depois em Documento, e escolha o
+                    arquivo <strong className="whitespace-nowrap">orcamento-cial-{o.numero}.pdf</strong>.
+                  </li>
+                </>
+              )}
+              <li>Depois que o PDF for enviado, volte aqui e marque Já enviei ao cliente.</li>
+            </ol>
           )}
+          <label className="block text-sm font-medium text-slate-700 mt-3">
+            WhatsApp do cliente
+            <input
+              type="tel"
+              value={whatsapp}
+              placeholder="61 99999-9999"
+              onChange={(e) => setWhatsapp(e.target.value)}
+              onBlur={salvarWhatsapp}
+              className={`${CAMPO} block mt-1 w-full sm:w-56`}
+            />
+          </label>
+          {/* Guarda o espaço, para os botões não pularem enquanto a pessoa digita */}
+          <p className={`text-xs text-red-700 mt-1 ${telefone ? 'invisible' : ''}`}>
+            Digite o DDD e o número para abrir a conversa.
+          </p>
           <fieldset className="mt-3">
             <legend className="text-sm font-medium text-slate-700">O cliente vai ver</legend>
             <div className="flex flex-wrap gap-x-5 gap-y-1 mt-1">
@@ -572,7 +600,6 @@ function OrcamentoConteudo() {
                   '_blank',
                   'noopener'
                 );
-                marcarEnviado();
               }}
               className={BOTAO_CLARO}
             >
@@ -583,18 +610,29 @@ function OrcamentoConteudo() {
               <Printer className="w-4 h-4" />
               Imprimir
             </button>
-            {o.status === 'pendente' && (
-              <button disabled={!conferido} onClick={marcarEnviado} className={BOTAO_CLARO}>
+          </div>
+          <div className="mt-4 pt-4 border-t border-slate-200">
+            {o.status === 'pendente' ? (
+              <button
+                disabled={!conferido}
+                onClick={() => mudarStatus('enviado')}
+                className={`${BOTAO} bg-emerald-600 enabled:hover:bg-emerald-700 text-white`}
+              >
                 <Check className="w-4 h-4" />
                 Já enviei ao cliente
               </button>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                <span className="font-semibold text-emerald-800">Marcado como enviado ao cliente.</span>
+                <button
+                  onClick={() => mudarStatus('pendente')}
+                  className="font-semibold text-orange-700 underline"
+                >
+                  Ainda não foi enviado
+                </button>
+              </div>
             )}
           </div>
-          {!telefone && (
-            <p className="text-xs text-slate-600 mt-2">
-              Este orçamento não tem um WhatsApp do cliente válido.
-            </p>
-          )}
         </div>
       )}
 
