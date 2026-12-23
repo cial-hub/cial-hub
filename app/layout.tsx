@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Acesso from '@/components/Acesso';
 
 export const metadata: Metadata = {
   title: 'CIAL — Catálogo de Peças',
@@ -15,7 +16,9 @@ export default function RootLayout({
       <head>
         <script src="https://cdn.tailwindcss.com" async></script>
       </head>
-      <body>{children}</body>
+      <body>
+        <Acesso>{children}</Acesso>
+      </body>
     </html>
   );
 }
