@@ -17,6 +17,8 @@ export interface ItemSalvo {
   pecas?: {
     sku_infopoint: string | null;
     estoque_cache: number | null;
+    // Lugar da peça na prateleira da matriz; nulo quando a Infopoint não informa
+    endereco_estoque: string | null;
     preco_referencia: number | null;
   } | null;
 }

@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
   Check,
+  ClipboardList,
   Copy,
   Download,
   Phone,
@@ -114,6 +115,12 @@ function LinhaItem({
             {item.pecas?.sku_infopoint
               ? `No sistema (matriz): ${item.pecas.estoque_cache ?? 0}`
               : 'Sem estoque no sistema para esta peça'}
+            {item.pecas?.endereco_estoque && (
+              <>
+                {' • Endereço: '}
+                <strong className="text-slate-800">{item.pecas.endereco_estoque}</strong>
+              </>
+            )}
           </div>
         </div>
         {!bloqueado && aoRemover && (
@@ -230,7 +237,7 @@ function OrcamentoConteudo() {
     if (!supabase || !id) return setCarregando(false);
     const { data } = await supabase
       .from('orcamentos')
-      .select('*, orcamento_itens(*, pecas(sku_infopoint, estoque_cache, preco_referencia))')
+      .select('*, orcamento_itens(*, pecas(sku_infopoint, estoque_cache, endereco_estoque, preco_referencia))')
       .eq('id', id)
       .order('ordem', { referencedTable: 'orcamento_itens' })
       .maybeSingle<Orcamento>();
@@ -341,11 +348,14 @@ function OrcamentoConteudo() {
     await marcarEnviado();
   }
 
-  function imprimir() {
-    if (!pdf) return;
-    const doc = pdf.gerarPdf(o, exibicao);
+  function abrirParaImprimir(doc: ReturnType<GeradorPdf['gerarPdf']>) {
     doc.autoPrint();
     window.open(URL.createObjectURL(doc.output('blob')), '_blank');
+  }
+
+  function imprimir() {
+    if (!pdf) return;
+    abrirParaImprimir(pdf.gerarPdf(o, exibicao));
     marcarEnviado();
   }
 
@@ -393,9 +403,19 @@ function OrcamentoConteudo() {
 
       <div className="bg-white rounded-xl border border-slate-200 p-5">
         <h2 className="text-base font-bold">1. Confira o estoque físico</h2>
-        <p className="text-sm text-slate-600 mb-4">
+        <p className="text-sm text-slate-600 mb-3">
           Olhe na prateleira e marque cada peça. O número do sistema é só uma referência.
         </p>
+        {!encerrado && (
+          <button
+            disabled={!pdf}
+            onClick={() => pdf && abrirParaImprimir(pdf.gerarFolhaDeConferencia(o))}
+            className={`${BOTAO_CLARO} mb-4`}
+          >
+            <ClipboardList className="w-4 h-4" />
+            Imprimir folha de conferência
+          </button>
+        )}
         <ul className="space-y-3">
           {itens.map((i) => (
             <LinhaItem
