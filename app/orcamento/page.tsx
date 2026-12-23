@@ -115,6 +115,12 @@ function LinhaItem({
             {item.pecas?.sku_infopoint
               ? `No sistema (matriz): ${item.pecas.estoque_cache ?? 0}`
               : 'Sem estoque no sistema para esta peça'}
+            {item.pecas?.endereco_estoque && (
+              <>
+                {' • Endereço: '}
+                <strong className="text-slate-800">{item.pecas.endereco_estoque}</strong>
+              </>
+            )}
           </div>
         </div>
         {!bloqueado && aoRemover && (
@@ -231,7 +237,7 @@ function OrcamentoConteudo() {
     if (!supabase || !id) return setCarregando(false);
     const { data } = await supabase
       .from('orcamentos')
-      .select('*, orcamento_itens(*, pecas(sku_infopoint, estoque_cache, preco_referencia))')
+      .select('*, orcamento_itens(*, pecas(sku_infopoint, estoque_cache, endereco_estoque, preco_referencia))')
       .eq('id', id)
       .order('ordem', { referencedTable: 'orcamento_itens' })
       .maybeSingle<Orcamento>();
