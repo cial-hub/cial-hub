@@ -1,0 +1,53 @@
+export interface Ordem {
+  id: string;
+  numero: string;
+  data_etiqueta: string;
+  maquina: string;
+  modelo: string | null;
+  cliente_nome: string | null;
+  observacoes: string | null;
+  situacao: 'aberta' | 'lancada';
+}
+
+export type DadosDaOrdem = Omit<Ordem, 'id' | 'situacao'>;
+
+export const COLUNAS_ORDEM =
+  'id, numero, data_etiqueta, maquina, modelo, cliente_nome, observacoes, situacao';
+
+export const CAMPO =
+  'mt-1 w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-base font-normal text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500';
+
+export const BOTAO =
+  'inline-flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white font-semibold px-4 py-2.5 rounded-lg text-sm transition';
+
+export const BOTAO_CLARO =
+  'inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 border border-slate-300 font-semibold px-4 py-2.5 rounded-lg text-sm transition';
+
+export function formatarMoeda(valor: number) {
+  return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+// A data vem como "2026-12-21". Não usar new Date(): o fuso pode mostrar o dia anterior.
+export function formatarData(data: string) {
+  return data.split('-').reverse().join('/');
+}
+
+// Aceita "1.234,56", "12,5" e "12.5". Devolve null se não for um número.
+export function lerNumero(texto: string): number | null {
+  const limpo = texto.trim();
+  if (!limpo) return null;
+  const valor = Number(limpo.includes(',') ? limpo.replace(/\./g, '').replace(',', '.') : limpo);
+  return Number.isFinite(valor) ? valor : null;
+}
+
+// Dentro de aspas no filtro .or() só a aspa e a barra atrapalham; % e _ são curingas
+export function limparBusca(texto: string) {
+  return texto.replace(/["\\%_]/g, ' ').trim();
+}
+
+// Código STIHL digitado sem espaços: "11211605000" vira "1121 160 5000"
+export function formatarCodigo(texto: string) {
+  const digitos = texto.replace(/[\s.-]/g, '');
+  if (!/^\d{5,11}$/.test(digitos)) return texto;
+  return [digitos.slice(0, 4), digitos.slice(4, 7), digitos.slice(7)].filter(Boolean).join(' ');
+}

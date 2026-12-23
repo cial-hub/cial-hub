@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState, MouseEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import LevarParaOficina from '@/components/LevarParaOficina';
 import {
   ArrowLeft,
   Search,
@@ -795,6 +796,9 @@ function EquipamentoConteudo() {
                   <Phone className="w-4 h-4" />
                   Enviar orçamento completo no WhatsApp
                 </a>
+                <LevarParaOficina
+                  itens={itensOrcamento.map((i) => ({ pecaId: i.peca.id, quantidade: i.quantidade }))}
+                />
               </div>
             )}
           </div>
