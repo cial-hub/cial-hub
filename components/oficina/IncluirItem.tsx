@@ -1,9 +1,20 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Check, Plus, Search } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { BOTAO, CAMPO, formatarCodigo, formatarMoeda, lerNumero, limparBusca } from './comum';
+import {
+  BOTAO,
+  CAMPO,
+  Item,
+  NUMERO_REPETIDO,
+  Ordem,
+  formatarCodigo,
+  formatarMoeda,
+  lerNumero,
+  limparBusca,
+  mesmoTexto,
+} from './comum';
 
 interface PecaEncontrada {
   id: string;
@@ -13,17 +24,33 @@ interface PecaEncontrada {
   preco_referencia: number | null;
 }
 
+interface Servico {
+  codigo: string;
+  descricao: string;
+  nome: string | null;
+  categoria: string | null;
+  preco: number | null;
+}
+
 const COLUNAS_PECA = 'id, codigo_fabricante, sku_infopoint, nome, preco_referencia';
 
-// Duas formas de incluir: peça do catálogo (sem digitar código) ou item à mão,
-// para máquinas que ainda não estão no catálogo e para mão de obra.
+const BOTAO_INCLUIR =
+  'inline-flex items-center gap-1 px-3 py-2 rounded-md text-xs font-semibold bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 disabled:opacity-60';
+
+const semAcento = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// Três formas de incluir: as revisões do tipo da máquina com um clique, a busca (peças do
+// catálogo e serviços da Infopoint) e o item à mão, para o que não está em nenhum dos dois.
 export default function IncluirItem({
-  ordemId,
+  ordem,
+  itens,
   aoIncluir,
 }: {
-  ordemId: string;
+  ordem: Ordem;
+  itens: Item[];
   aoIncluir: () => void;
 }) {
+  const [servicos, setServicos] = useState<Servico[]>([]);
   const [busca, setBusca] = useState('');
   const [pecas, setPecas] = useState<PecaEncontrada[] | null>(null);
   const [aMao, setAMao] = useState(false);
@@ -35,6 +62,34 @@ export default function IncluirItem({
   const [erro, setErro] = useState('');
 
   const termo = limparBusca(busca);
+  const ordemId = ordem.id;
+
+  // São poucas dezenas: carrega uma vez e procura aqui mesmo
+  useEffect(() => {
+    let cancelado = false;
+    supabase
+      ?.from('servicos')
+      .select('codigo, descricao, nome, categoria, preco')
+      .order('descricao')
+      .returns<Servico[]>()
+      .then(({ data }) => {
+        if (!cancelado) setServicos(data ?? []);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, []);
+
+  const revisoes = ordem.maquina
+    ? servicos.filter((s) => s.categoria && mesmoTexto(s.categoria, ordem.maquina))
+    : [];
+  const procurado = semAcento(termo).toUpperCase();
+  const servicosAchados = servicos.filter(
+    (s) =>
+      s.codigo === termo ||
+      (termo.length >= 3 &&
+        semAcento(`${s.descricao} ${s.nome ?? ''}`).toUpperCase().includes(procurado))
+  );
 
   useEffect(() => {
     setPecas(null);
@@ -84,6 +139,26 @@ export default function IncluirItem({
     if (!error) aoIncluir();
   }
 
+  async function incluirServico(servico: Servico) {
+    if (!supabase || enviando) return;
+    setEnviando(true);
+    const { error } = await supabase.from('ordem_servico_itens').insert({
+      ordem_id: ordemId,
+      servico_codigo: servico.codigo,
+      descricao: servico.nome ?? servico.descricao,
+      preco_unitario: servico.preco,
+    });
+    setEnviando(false);
+    setErro(
+      !error
+        ? ''
+        : error.code === NUMERO_REPETIDO
+          ? 'Este serviço já está na OS. Se precisar, mude a quantidade.'
+          : 'Não foi possível incluir o serviço. Tente de novo.'
+    );
+    if (!error) aoIncluir();
+  }
+
   async function incluirAMao(e: FormEvent) {
     e.preventDefault();
     if (!supabase || enviando) return;
@@ -112,25 +187,77 @@ export default function IncluirItem({
   return (
     <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
       <h3 className="font-bold mb-3">Incluir peça ou serviço</h3>
+      {revisoes.length > 0 && (
+        <div className="mb-4">
+          <p className="text-sm text-slate-600 mb-2">Mão de obra para esta máquina</p>
+          <div className="flex flex-wrap gap-2">
+            {revisoes.map((s) => {
+              const incluida = itens.some((i) => i.servico_codigo === s.codigo);
+              return (
+                <button
+                  key={s.codigo}
+                  type="button"
+                  disabled={enviando || incluida}
+                  onClick={() => incluirServico(s)}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold border ${
+                    incluida
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-200'
+                  }`}
+                >
+                  {incluida ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                  {s.nome ?? s.descricao}
+                  <span className="font-normal">
+                    {incluida ? 'incluída' : s.preco ? formatarMoeda(s.preco) : 'sem preço'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div className="relative">
         <Search className="w-5 h-5 text-slate-400 absolute left-3 top-3" />
         <input
           type="search"
-          aria-label="Buscar peça no catálogo"
+          aria-label="Buscar peça ou serviço"
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
-          placeholder="Código Infopoint, código STIHL ou nome..."
+          placeholder="Código Infopoint, código STIHL, nome da peça ou serviço..."
           className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-orange-500"
         />
       </div>
 
       {pecas && (
         <ul className="mt-2 border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-72 overflow-y-auto">
-          {pecas.length === 0 && (
+          {pecas.length === 0 && servicosAchados.length === 0 && (
             <li className="p-3 text-sm text-slate-600">
-              Nenhuma peça encontrada no catálogo. Use &quot;Digitar um item à mão&quot;.
+              Nenhuma peça ou serviço encontrado. Use &quot;Digitar um item à mão&quot;.
             </li>
           )}
+          {servicosAchados.map((s) => (
+            <li key={s.codigo} className="flex items-center gap-3 px-3 py-2">
+              <div className="flex-1 min-w-0">
+                <div className="font-mono text-xs font-semibold text-orange-700">
+                  Infopoint {s.codigo} • Serviço
+                </div>
+                <div className="text-sm">{s.nome ?? s.descricao}</div>
+              </div>
+              <span className="text-xs text-slate-600 whitespace-nowrap">
+                {s.preco ? formatarMoeda(s.preco) : 'Sob consulta'}
+              </span>
+              <button
+                type="button"
+                disabled={enviando}
+                onClick={() => incluirServico(s)}
+                aria-label={`Incluir ${s.codigo} ${s.nome ?? s.descricao}`}
+                className={BOTAO_INCLUIR}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Incluir
+              </button>
+            </li>
+          ))}
           {pecas.map((p) => (
             <li key={p.id} className="flex items-center gap-3 px-3 py-2">
               <div className="flex-1 min-w-0">
@@ -148,7 +275,7 @@ export default function IncluirItem({
                 disabled={enviando}
                 onClick={() => incluirDoCatalogo(p)}
                 aria-label={`Incluir ${p.codigo_fabricante} ${p.nome}`}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-md text-xs font-semibold bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 disabled:opacity-60"
+                className={BOTAO_INCLUIR}
               >
                 <Plus className="w-3.5 h-3.5" />
                 Incluir
@@ -206,7 +333,7 @@ export default function IncluirItem({
           onClick={() => setAMao(true)}
           className="mt-3 text-left text-sm font-semibold text-orange-700 hover:underline"
         >
-          Digitar um item à mão (fora do catálogo ou mão de obra)
+          Digitar um item à mão (o que não aparece na busca)
         </button>
       )}
       {erro && (

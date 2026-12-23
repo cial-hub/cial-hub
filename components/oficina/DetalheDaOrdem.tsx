@@ -6,33 +6,25 @@ import { useRouter } from 'next/navigation';
 import { Check, ClipboardCopy, Copy, Layers, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import FormularioDaOrdem from './FormularioDaOrdem';
+import EnviarOrdem from './EnviarOrdem';
 import IncluirItem from './IncluirItem';
 import {
   BOTAO,
   BOTAO_CLARO,
   COLUNAS_ORDEM,
   DadosDaOrdem,
+  Item,
   NUMERO_REPETIDO,
   Ordem,
+  codigoInterno,
   descreverMaquina,
   formatarData,
   formatarMoeda,
   lerNumero,
   mesmoTexto,
+  totalDosItens,
+  valorDoItem,
 } from './comum';
-
-interface Item {
-  id: string;
-  codigo: string | null;
-  descricao: string;
-  quantidade: number;
-  preco_unitario: number | null;
-  pecas: {
-    sku_infopoint: string | null;
-    estoque_cache: number | null;
-    endereco_estoque: string | null;
-  } | null;
-}
 
 type MudancaNoItem = Partial<Pick<Item, 'quantidade' | 'preco_unitario'>>;
 
@@ -50,9 +42,8 @@ function numeroComVirgula(valor: number, casas = 0) {
 // que sobra quando a peça ainda não está ligada à Infopoint.
 function codigosDoItem(item: Item) {
   const codigos: { sistema: string; codigo: string }[] = [];
-  if (item.pecas?.sku_infopoint) {
-    codigos.push({ sistema: 'Infopoint', codigo: item.pecas.sku_infopoint });
-  }
+  const interno = codigoInterno(item);
+  if (interno) codigos.push({ sistema: 'Infopoint', codigo: interno });
   if (item.codigo) {
     codigos.push({ sistema: item.pecas ? 'STIHL' : 'Código', codigo: item.codigo });
   }
@@ -78,7 +69,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
       supabase
         .from('ordem_servico_itens')
         .select(
-          'id, codigo, descricao, quantidade, preco_unitario, pecas(sku_infopoint, estoque_cache, endereco_estoque)'
+          'id, codigo, servico_codigo, descricao, quantidade, preco_unitario, pecas(sku_infopoint, estoque_cache, endereco_estoque)'
         )
         .eq('ordem_id', id)
         .order('criado_em')
@@ -192,7 +183,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
   }
 
   const aberta = ordem.situacao === 'aberta';
-  const total = itens.reduce((soma, i) => soma + (i.preco_unitario ?? 0) * i.quantidade, 0);
+  const total = totalDosItens(itens);
   const semPreco = itens.filter((i) => i.preco_unitario === null).length;
   const { id: _id, situacao: _situacao, ...dados } = ordem;
 
@@ -288,7 +279,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
         )}
       </section>
 
-      {aberta && <IncluirItem ordemId={id} aoIncluir={carregar} />}
+      {aberta && <IncluirItem ordem={ordem} itens={itens} aoIncluir={carregar} />}
 
       <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
@@ -385,7 +376,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
                 <div className="w-24 text-right text-sm font-bold">
                   {i.preco_unitario === null
                     ? '—'
-                    : formatarMoeda(i.preco_unitario * i.quantidade)}
+                    : formatarMoeda(valorDoItem(i))}
                 </div>
                 {aberta && (
                   <button
@@ -413,6 +404,8 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
           </div>
         )}
       </section>
+
+      {itens.length > 0 && <EnviarOrdem ordem={ordem} itens={itens} />}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         {aberta ? (
