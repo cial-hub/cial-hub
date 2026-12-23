@@ -65,7 +65,7 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
           aria-current={ativa ? 'true' : undefined}
           className={`flex items-center justify-between gap-3 rounded-lg border font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 ${forma} ${cores}`}
         >
-          {logo ? <img src={logo} alt={texto} className="h-6 max-w-[9rem] object-contain" /> : texto}
+          {logo ? <img src={logo} alt={texto} className="h-10 max-w-[9rem] object-contain" /> : texto}
           <span className={`text-sm font-normal ${escuro ? 'text-slate-300' : 'text-slate-500'}`}>
             {total}
           </span>
