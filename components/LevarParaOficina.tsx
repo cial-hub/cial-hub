@@ -203,7 +203,7 @@ export default function LevarParaOficina({
       </div>
       {(nova || ordem) && (
         <label className="block text-xs font-medium text-slate-700">
-          Nome do cliente (opcional)
+          Nome do cliente
           <input
             autoComplete="off"
             value={cliente}
