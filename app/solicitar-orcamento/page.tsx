@@ -3,21 +3,16 @@
 import { FormEvent, Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowLeft, CheckCircle2, ChevronRight, Phone, Plus, Send } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Phone, Plus, Send } from 'lucide-react';
 import CampoQuantidade from '@/components/CampoQuantidade';
+import CatalogoDeMaquinas from '@/components/CatalogoDeMaquinas';
 import Logo from '@/components/Logo';
+import { Maquina } from '@/lib/catalogo';
 import { UNIDADES, WHATSAPP_DA_LOJA, numeroWhatsApp } from '@/lib/orcamento';
 import { supabase } from '@/lib/supabase';
 
 // Página aberta ao cliente. O banco só entrega nome, número do desenho e código interno:
 // preço, estoque e código do fabricante não chegam ao navegador.
-
-interface Maquina {
-  id: string;
-  marca: string;
-  categoria: string;
-  modelo: string;
-}
 
 interface Ponto {
   id: string;
@@ -80,24 +75,12 @@ function EscolherMaquina() {
         Escolha o modelo e marque no desenho as peças que você precisa. A CIAL confere o estoque e
         responde com o orçamento.
       </p>
-      <ul className="grid sm:grid-cols-2 gap-3">
-        {maquinas.map((m) => (
-          <li key={m.id}>
-            <Link
-              href={`/solicitar-orcamento?id=${m.id}`}
-              className="bg-white border border-slate-200 hover:border-orange-300 rounded-xl p-4 flex items-center justify-between"
-            >
-              <span>
-                <span className="block text-sm text-slate-600">
-                  {m.marca} • {m.categoria}
-                </span>
-                <span className="block text-lg font-bold">{m.modelo}</span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-slate-400" />
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <CatalogoDeMaquinas
+        maquinas={maquinas}
+        pagina="/solicitar-orcamento"
+        destino="/solicitar-orcamento"
+        chamada="Escolher as peças"
+      />
     </>
   );
 }

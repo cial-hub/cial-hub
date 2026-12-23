@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import CampoQuantidade from '@/components/CampoQuantidade';
 import Logo from '@/components/Logo';
 import SalvarOrcamento from '@/components/SalvarOrcamento';
+import { linkDoCatalogo, nomeDaMarca, nomeDoTipo } from '@/lib/catalogo';
 import { supabase } from '@/lib/supabase';
 import LevarParaOficina from '@/components/LevarParaOficina';
 import {
@@ -313,6 +314,9 @@ function EquipamentoConteudo() {
     return acc + unit * i.quantidade;
   }, 0);
 
+  const marca = nomeDaMarca(equipamento?.marca ?? '');
+  const tipo = nomeDoTipo(equipamento?.categoria ?? '');
+
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 pb-24">
       {avisoToast && (
@@ -389,9 +393,15 @@ function EquipamentoConteudo() {
         ) : (
           <div className="space-y-6">
             <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-              <div className="text-xs font-semibold uppercase tracking-wide text-orange-600">
-                {equipamento.marca} • {equipamento.categoria}
-              </div>
+              <nav aria-label="Onde estou" className="flex flex-wrap gap-x-2 text-sm font-semibold text-orange-700">
+                <Link href={linkDoCatalogo('/', marca)} className="hover:underline">
+                  {marca}
+                </Link>
+                <span aria-hidden="true">›</span>
+                <Link href={linkDoCatalogo('/', marca, tipo)} className="hover:underline">
+                  {tipo}
+                </Link>
+              </nav>
               <h2 className="text-2xl font-bold text-slate-900 mt-1">{equipamento.modelo}</h2>
               {equipamento.descricao && (
                 <p className="text-sm text-slate-600 mt-1">{equipamento.descricao}</p>

@@ -1,23 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
+import CatalogoDeMaquinas from '@/components/CatalogoDeMaquinas';
 import Logo from '@/components/Logo';
+import { Maquina } from '@/lib/catalogo';
 import { supabase } from '@/lib/supabase';
-import { Search, Wrench, Phone, Layers, ChevronRight, ClipboardList } from 'lucide-react';
-
-interface Equipamento {
-  id: string;
-  marca: string;
-  categoria: string;
-  modelo: string;
-  descricao: string | null;
-  foto_capa_url: string | null;
-}
+import { Wrench, Phone, Layers, ClipboardList } from 'lucide-react';
 
 export default function Home() {
-  const [equipamentos, setEquipamentos] = useState<Equipamento[]>([]);
-  const [busca, setBusca] = useState('');
+  const [equipamentos, setEquipamentos] = useState<Maquina[]>([]);
+  const [erro, setErro] = useState(false);
   const [carregando, setCarregando] = useState(true);
 
   useEffect(() => {
@@ -26,24 +19,18 @@ export default function Home() {
         setCarregando(false);
         return;
       }
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('equipamentos')
         .select('*')
         .eq('ativo', true)
         .order('marca', { ascending: true });
 
       if (data) setEquipamentos(data);
+      if (error) setErro(true);
       setCarregando(false);
     }
     carregarEquipamentos();
   }, []);
-
-  const filtrados = equipamentos.filter(
-    (item) =>
-      item.modelo.toLowerCase().includes(busca.toLowerCase()) ||
-      item.marca.toLowerCase().includes(busca.toLowerCase()) ||
-      item.categoria.toLowerCase().includes(busca.toLowerCase())
-  );
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
@@ -87,20 +74,13 @@ export default function Home() {
       </header>
 
       <section className="max-w-5xl mx-auto px-4 py-8">
-        <div className="relative mb-8">
-          <Search className="w-5 h-5 text-slate-400 absolute left-3 top-3.5" />
-          <input
-            type="text"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por modelo, marca ou categoria (ex.: MS 162, FS 220, Motobomba)..."
-            className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
-          />
-        </div>
-
         {carregando ? (
           <p className="text-slate-500 text-center py-12">Carregando catálogo...</p>
-        ) : filtrados.length === 0 ? (
+        ) : erro ? (
+          <p role="alert" className="text-red-700 text-center py-12">
+            Não foi possível carregar o catálogo. Confira a internet e abra a página de novo.
+          </p>
+        ) : equipamentos.length === 0 ? (
           <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center">
             <Layers className="w-10 h-10 text-slate-400 mx-auto mb-3" />
             <h2 className="text-lg font-semibold text-slate-800 mb-1">
@@ -113,33 +93,14 @@ export default function Home() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filtrados.map((item) => (
-              <Link
-                key={item.id}
-                href={`/equipamento?id=${item.id}`}
-                className="group bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md hover:border-orange-300 transition block"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-orange-600 mb-1">
-                      {item.marca} • {item.categoria}
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-900 group-hover:text-orange-700 transition">
-                      {item.modelo}
-                    </h3>
-                  </div>
-                  <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-orange-600 mt-1 shrink-0" />
-                </div>
-                {item.descricao && (
-                  <p className="text-sm text-slate-600 mt-1 line-clamp-2">{item.descricao}</p>
-                )}
-                <div className="mt-3 text-xs font-semibold text-orange-600">
-                  Ver vistas explodidas e peças →
-                </div>
-              </Link>
-            ))}
-          </div>
+          <Suspense>
+            <CatalogoDeMaquinas
+              maquinas={equipamentos}
+              pagina="/"
+              destino="/equipamento"
+              chamada="Ver desenhos e peças"
+            />
+          </Suspense>
         )}
       </section>
     </main>
