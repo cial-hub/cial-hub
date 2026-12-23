@@ -1,0 +1,90 @@
+// Marcas e tipos do catálogo saem do cadastro (tabela equipamentos): máquina de fabricante
+// novo aparece sozinha na separação, sem mexer no código.
+
+export interface Maquina {
+  id: string;
+  marca: string;
+  categoria: string;
+  modelo: string;
+  descricao?: string | null;
+  foto_capa_url?: string | null;
+}
+
+export interface Grupo {
+  chave: string;
+  nome: string;
+  maquinas: Maquina[];
+}
+
+// Para comparar sem depender de acento, maiúscula ou espaço sobrando
+export function normalizar(texto: string) {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function nomeDaMarca(marca: string) {
+  return marca.replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+function plural(palavra: string) {
+  if (/ão$/.test(palavra)) return palavra.replace(/ão$/, 'ões');
+  if (/[aeiou]l$/.test(palavra)) return palavra.replace(/l$/, 'is');
+  if (/[rz]$/.test(palavra)) return `${palavra}es`;
+  if (/[aeiouáéíóúãê]$/.test(palavra)) return `${palavra}s`;
+  return palavra;
+}
+
+// "ROÇADEIRA " vira "Roçadeiras"; "CORTADOR DE GRAMA" vira "Cortadores de grama"
+export function nomeDoTipo(categoria: string) {
+  const [primeira, ...resto] = categoria.replace(/\s+/g, ' ').trim().toLowerCase().split(' ');
+  if (!primeira) return 'Outros equipamentos';
+  const nome = [plural(primeira), ...resto].join(' ');
+  return nome.charAt(0).toUpperCase() + nome.slice(1);
+}
+
+function agrupar(maquinas: Maquina[], nomear: (m: Maquina) => string): Grupo[] {
+  const grupos = new Map<string, Grupo>();
+  for (const m of maquinas) {
+    const nome = nomear(m);
+    const chave = normalizar(nome);
+    const grupo = grupos.get(chave) ?? { chave, nome, maquinas: [] };
+    grupo.maquinas.push(m);
+    grupos.set(chave, grupo);
+  }
+  return Array.from(grupos.values()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+
+export const agruparPorMarca = (maquinas: Maquina[]) =>
+  agrupar(maquinas, (m) => nomeDaMarca(m.marca));
+
+// Dentro do tipo, MS 162 vem antes de MS 1000
+export const agruparPorTipo = (maquinas: Maquina[]) =>
+  agrupar(
+    [...maquinas].sort((a, b) => a.modelo.localeCompare(b.modelo, 'pt-BR', { numeric: true })),
+    (m) => nomeDoTipo(m.categoria)
+  );
+
+// Todas as palavras precisam aparecer; "ms162" também encontra "MS 162"
+export function buscarMaquinas(maquinas: Maquina[], busca: string) {
+  const palavras = normalizar(busca).split(' ');
+  const junto = palavras.join('');
+  return maquinas.filter((m) => {
+    const texto = normalizar(`${m.marca} ${m.categoria} ${nomeDoTipo(m.categoria)} ${m.modelo}`);
+    return (
+      palavras.every((p) => texto.includes(p)) ||
+      normalizar(m.modelo).replace(/ /g, '').includes(junto)
+    );
+  });
+}
+
+export function linkDoCatalogo(pagina: string, marca?: string, tipo?: string) {
+  const filtro = new URLSearchParams();
+  if (marca) filtro.set('marca', normalizar(marca));
+  if (tipo) filtro.set('tipo', normalizar(tipo));
+  const texto = filtro.toString();
+  return texto ? `${pagina}?${texto}` : pagina;
+}
