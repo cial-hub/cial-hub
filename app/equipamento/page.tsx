@@ -64,6 +64,7 @@ interface Hotspot {
 interface ItemOrcamento {
   peca: Peca;
   quantidade: number;
+  numero?: string;
 }
 
 const COLUNAS_PECA =
@@ -71,6 +72,12 @@ const COLUNAS_PECA =
 
 function formatarMoeda(valor: number) {
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+// Aceita "2", "10", "1-5" e "s/nº"; sem número vai para o fim
+function compararNumeros(a: string, b: string) {
+  if (!a || !b) return a ? -1 : b ? 1 : 0;
+  return a.localeCompare(b, 'pt-BR', { numeric: true });
 }
 
 function EquipamentoConteudo() {
@@ -83,6 +90,7 @@ function EquipamentoConteudo() {
   const [pecas, setPecas] = useState<Peca[]>([]);
   const [pecasDaMarca, setPecasDaMarca] = useState<Peca[]>([]);
   const [hotspots, setHotspots] = useState<Hotspot[]>([]);
+  const [carregandoVista, setCarregandoVista] = useState(false);
   const [buscaPeca, setBuscaPeca] = useState('');
   const [carregando, setCarregando] = useState(true);
 
@@ -157,19 +165,25 @@ function EquipamentoConteudo() {
   }, [id]);
 
   useEffect(() => {
+    // Evita que a resposta atrasada de uma aba apareça depois de trocar para outra
+    let cancelado = false;
     async function carregarHotspots() {
-      if (!supabase || !vistaAtiva) {
-        setHotspots([]);
-        return;
-      }
+      setHotspots([]);
+      if (!supabase || !vistaAtiva) return;
+      setCarregandoVista(true);
       const { data } = await supabase
         .from('vista_hotspots')
         .select('*')
         .eq('vista_id', vistaAtiva.id);
 
+      if (cancelado) return;
       if (data) setHotspots(data);
+      setCarregandoVista(false);
     }
     carregarHotspots();
+    return () => {
+      cancelado = true;
+    };
   }, [vistaAtiva]);
 
   // O modo mapear precisa de todas as peças da marca, porque serve para ligar
@@ -189,28 +203,41 @@ function EquipamentoConteudo() {
     carregarPecasDaMarca();
   }, [modoMapeamento, equipamento]);
 
+  // A mesma peça pode ter mais de um número na vista: junta todos ("8, 9")
   const numeroPorPeca = useMemo(() => {
-    const mapa: Record<string, string> = {};
+    const numeros: Record<string, string[]> = {};
     for (const h of hotspots) {
-      if (h.label && !mapa[h.peca_id]) {
-        mapa[h.peca_id] = h.label;
-      }
+      const lista = (numeros[h.peca_id] ??= []);
+      if (h.label && !lista.includes(h.label)) lista.push(h.label);
+    }
+    const mapa: Record<string, string> = {};
+    for (const [pecaId, lista] of Object.entries(numeros)) {
+      mapa[pecaId] = lista.sort(compararNumeros).join(', ');
     }
     return mapa;
   }, [hotspots]);
 
+  // Só as peças da vista (aba) selecionada, na ordem dos números do desenho
+  const pecasDaVista = useMemo(
+    () =>
+      pecas
+        .filter((p) => p.id in numeroPorPeca)
+        .sort((a, b) => compararNumeros(numeroPorPeca[a.id], numeroPorPeca[b.id])),
+    [pecas, numeroPorPeca]
+  );
+
   const pecasFiltradas = useMemo(() => {
     const termo = buscaPeca.toLowerCase().trim();
-    if (!termo) return pecas;
-    return pecas.filter((p) => {
-      const num = (p.numero_item || numeroPorPeca[p.id] || '').toLowerCase();
+    if (!termo) return pecasDaVista;
+    return pecasDaVista.filter((p) => {
+      const num = (numeroPorPeca[p.id] || p.numero_item || '').toLowerCase();
       return (
         p.nome.toLowerCase().includes(termo) ||
         p.codigo_fabricante.toLowerCase().includes(termo) ||
         num.includes(termo)
       );
     });
-  }, [pecas, buscaPeca, numeroPorPeca]);
+  }, [pecasDaVista, buscaPeca, numeroPorPeca]);
 
   function adicionarAoOrcamento(peca: Peca) {
     setItensOrcamento((prev) => {
@@ -222,7 +249,7 @@ function EquipamentoConteudo() {
             : item
         );
       }
-      return [...prev, { peca, quantidade: 1 }];
+      return [...prev, { peca, quantidade: 1, numero: numeroPorPeca[peca.id] }];
     });
     mostrarAviso(`Incluído: ${peca.codigo_fabricante} - ${peca.nome}`);
   }
@@ -294,7 +321,7 @@ function EquipamentoConteudo() {
     if (!equipamento) return '#';
     const linhas = itensOrcamento.map((item, idx) => {
       const unit = item.peca.preco_referencia ?? 0;
-      const num = item.peca.numero_item || numeroPorPeca[item.peca.id];
+      const num = item.numero || item.peca.numero_item;
       const numTxt = num ? `[Nº ${num}] ` : '';
       const precoTxt =
         unit > 0
@@ -510,7 +537,7 @@ function EquipamentoConteudo() {
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Peças ({pecasFiltradas.length})
+                    Peças{vistaAtiva ? ` — ${vistaAtiva.titulo}` : ''} ({pecasFiltradas.length})
                   </h3>
                   <p className="text-xs text-slate-500">
                     Clique no número da foto, no código de fábrica ou no botão para incluir no
@@ -529,13 +556,19 @@ function EquipamentoConteudo() {
                 </div>
               </div>
 
-              {pecas.length === 0 && (
+              {pecasFiltradas.length === 0 && (
                 <p className="text-slate-600 text-sm text-center py-6">
-                  Nenhuma peça cadastrada para este equipamento ainda.
+                  {carregandoVista
+                    ? 'Carregando peças...'
+                    : pecas.length === 0
+                      ? 'Nenhuma peça cadastrada para este equipamento ainda.'
+                      : pecasDaVista.length === 0
+                        ? 'Nenhuma peça cadastrada nesta parte ainda.'
+                        : 'Nenhuma peça desta parte corresponde ao filtro.'}
                 </p>
               )}
 
-              <div className={pecas.length === 0 ? 'hidden' : 'overflow-x-auto'}>
+              <div className={pecasFiltradas.length === 0 ? 'hidden' : 'overflow-x-auto'}>
                 <table className="w-full text-sm text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500">
@@ -560,7 +593,7 @@ function EquipamentoConteudo() {
                       const qtd = quantidadeNoOrcamento(p.id);
                       const temPreco =
                         typeof p.preco_referencia === 'number' && p.preco_referencia > 0;
-                      const numPeca = p.numero_item || numeroPorPeca[p.id] || '—';
+                      const numPeca = numeroPorPeca[p.id] || p.numero_item || '—';
                       return (
                         <tr key={p.id} className="border-b border-slate-100 hover:bg-slate-50">
                           <td className="py-2 pr-3 whitespace-nowrap">
@@ -678,10 +711,10 @@ function EquipamentoConteudo() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {itensOrcamento.map(({ peca, quantidade }) => {
+                  {itensOrcamento.map(({ peca, quantidade, numero }) => {
                     const unit = peca.preco_referencia ?? 0;
                     const temPreco = unit > 0;
-                    const num = peca.numero_item || numeroPorPeca[peca.id];
+                    const num = numero || peca.numero_item;
                     return (
                       <div
                         key={peca.id}
