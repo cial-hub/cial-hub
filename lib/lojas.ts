@@ -1,0 +1,19 @@
+import { createContext, useContext } from 'react';
+
+// Cada loja tem um usuário no Supabase, com a sua senha. Várias pessoas podem usar ao
+// mesmo tempo; cada aparelho tem a sua própria sessão. O nome é o mesmo gravado no banco
+// (acesso_catalogo.loja) e devolvido por minha_loja().
+export const LOJAS = [
+  { nome: 'Taguatinga', usuario: 'taguatinga@cial-hub.vercel.app' },
+  { nome: 'Planaltina', usuario: 'planaltina@cial-hub.vercel.app' },
+  { nome: 'Núcleo Bandeirante', usuario: 'nucleo-bandeirante@cial-hub.vercel.app' },
+  { nome: 'Distribuidora', usuario: 'distribuidora@cial-hub.vercel.app' },
+];
+
+// Senha única da primeira fase. Continua valendo até todas as lojas terem a sua.
+export const EQUIPE = { nome: 'Senha antiga da equipe', usuario: 'catalogo@cial-hub.vercel.app' };
+
+export const LojaContext = createContext<string | null>(null);
+
+// Loja de quem entrou, ou null para quem ainda usa a senha antiga da equipe
+export const useLoja = () => useContext(LojaContext);
