@@ -4,8 +4,13 @@ import { FormEvent, ReactNode, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Lock, LogOut, Wrench } from 'lucide-react';
-import { USUARIO_DA_EQUIPE } from '@/lib/equipe';
+import { EQUIPE, LOJAS, LojaContext } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
+
+// Abrem sem a senha da loja; cada uma tem a própria proteção no banco
+const CAMINHOS_SEM_SENHA = ['/redefinir-senha'];
+
+const CHAVE_LOJA = 'cial-loja';
 
 type Situacao = 'verificando' | 'fora' | 'dentro' | 'sem-permissao' | 'erro';
 
@@ -15,9 +20,17 @@ export default function Acesso({ children }: { children: ReactNode }) {
   const caminho = usePathname();
   const [situacao, setSituacao] = useState<Situacao>('verificando');
   const [usuarioId, setUsuarioId] = useState<string | null | undefined>(undefined);
+  const [loja, setLoja] = useState<string | null>(null);
+  const [usuario, setUsuario] = useState('');
   const [senha, setSenha] = useState('');
   const [mensagem, setMensagem] = useState('');
   const [enviando, setEnviando] = useState(false);
+
+  // Cada aparelho costuma ficar numa loja só
+  useEffect(() => {
+    const guardado = localStorage.getItem(CHAVE_LOJA);
+    if (guardado && [...LOJAS, EQUIPE].some((l) => l.usuario === guardado)) setUsuario(guardado);
+  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -35,8 +48,13 @@ export default function Acesso({ children }: { children: ReactNode }) {
   const verificarPermissao = useCallback(async () => {
     if (!supabase) return;
     setSituacao('verificando');
-    const { data, error } = await supabase.rpc('tem_acesso_catalogo');
-    setSituacao(error ? 'erro' : data === true ? 'dentro' : 'sem-permissao');
+    const [acesso, minhaLoja] = await Promise.all([
+      supabase.rpc('tem_acesso_catalogo'),
+      supabase.rpc('minha_loja'),
+    ]);
+    if (acesso.error || minhaLoja.error) return setSituacao('erro');
+    setLoja(minhaLoja.data ?? null);
+    setSituacao(acesso.data === true ? 'dentro' : 'sem-permissao');
   }, []);
 
   useEffect(() => {
@@ -51,14 +69,15 @@ export default function Acesso({ children }: { children: ReactNode }) {
     setEnviando(true);
     setMensagem('');
     const { error } = await supabase.auth.signInWithPassword({
-      email: USUARIO_DA_EQUIPE,
+      email: usuario,
       password: senha,
     });
     setEnviando(false);
     if (!error) {
+      localStorage.setItem(CHAVE_LOJA, usuario);
       setSenha('');
     } else if (error.code === 'invalid_credentials') {
-      setMensagem('Senha incorreta.');
+      setMensagem('Senha incorreta. Confira também a loja escolhida.');
     } else if (error.status === 429) {
       setMensagem('Muitas tentativas. Aguarde alguns minutos e tente de novo.');
     } else {
@@ -71,13 +90,13 @@ export default function Acesso({ children }: { children: ReactNode }) {
     await supabase?.auth.signOut({ scope: 'local' });
   }
 
-  // Precisa abrir para quem não consegue entrar; tem a própria verificação
-  if (caminho === '/redefinir-senha') return <>{children}</>;
+  if (CAMINHOS_SEM_SENHA.includes(caminho)) return <>{children}</>;
 
   if (situacao === 'dentro') {
     return (
-      <>
-        <div className="bg-slate-900 px-4 py-1.5 flex justify-end">
+      <LojaContext.Provider value={loja}>
+        <div className="bg-slate-900 px-4 py-1.5 flex items-center justify-between gap-3 text-xs text-slate-300">
+          <span>{loja ? `Loja: ${loja}` : 'Senha antiga da equipe'}</span>
           <button
             type="button"
             onClick={sair}
@@ -88,7 +107,7 @@ export default function Acesso({ children }: { children: ReactNode }) {
           </button>
         </div>
         {children}
-      </>
+      </LojaContext.Provider>
     );
   }
 
@@ -107,6 +126,22 @@ export default function Acesso({ children }: { children: ReactNode }) {
 
           {situacao === 'fora' && (
             <form onSubmit={entrar} className="space-y-4">
+              <label className="block text-sm font-medium text-slate-700">
+                Loja
+                <select
+                  required
+                  value={usuario}
+                  onChange={(e) => setUsuario(e.target.value)}
+                  className="mt-1 w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-base focus:outline-none focus:ring-2 focus:ring-orange-500"
+                >
+                  <option value="">Escolha a sua loja</option>
+                  {[...LOJAS, EQUIPE].map((l) => (
+                    <option key={l.usuario} value={l.usuario}>
+                      {l.nome}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="block text-sm font-medium text-slate-700">
                 Senha
                 <input
@@ -137,7 +172,7 @@ export default function Acesso({ children }: { children: ReactNode }) {
               >
                 Redefinir senha
               </Link>
-              <input type="hidden" name="username" autoComplete="username" value={USUARIO_DA_EQUIPE} />
+              <input type="hidden" name="username" autoComplete="username" value={usuario} />
             </form>
           )}
 

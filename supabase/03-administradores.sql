@@ -1,5 +1,5 @@
--- Quem pode trocar a senha da equipe em /redefinir-senha.
--- Só a função trocar-senha-equipe lê esta tabela.
+-- Quem pode definir as senhas das lojas em /redefinir-senha.
+-- Só a função trocar-senha-loja lê esta tabela.
 create table public.administradores (
   user_id uuid primary key references auth.users (id) on delete cascade,
   criado_em timestamptz not null default now()
