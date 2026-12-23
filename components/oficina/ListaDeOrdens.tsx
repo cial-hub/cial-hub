@@ -13,6 +13,7 @@ import {
   NUMERO_REPETIDO,
   Ordem,
   descreverMaquina,
+  diaDeHoje,
   formatarData,
   limparBusca,
 } from './comum';
@@ -23,6 +24,9 @@ export default function ListaDeOrdens() {
   const router = useRouter();
   const [situacao, setSituacao] = useState<Ordem['situacao']>('aberta');
   const [busca, setBusca] = useState('');
+  // Período pela data da etiqueta; vazio = sem limite
+  const [de, setDe] = useState('');
+  const [ate, setAte] = useState('');
   const [ordens, setOrdens] = useState<Ordem[] | null>(null);
   const [erro, setErro] = useState('');
 
@@ -32,6 +36,14 @@ export default function ListaDeOrdens() {
   const [repetida, setRepetida] = useState<Ordem | null>(null);
 
   const termo = limparBusca(busca);
+  const temPeriodo = Boolean(de || ate);
+  const hoje = diaDeHoje();
+  const periodos = [
+    { texto: 'Todas as datas', de: '', ate: '' },
+    { texto: 'Hoje', de: hoje, ate: hoje },
+    { texto: '7 dias', de: diaDeHoje(6), ate: hoje },
+    { texto: 'Este mês', de: `${hoje.slice(0, 8)}01`, ate: hoje },
+  ];
 
   useEffect(() => {
     let cancelado = false;
@@ -51,6 +63,11 @@ export default function ListaDeOrdens() {
             ].join(',')
           )
         : consulta.eq('situacao', situacao);
+      // Datas trocadas (de depois de até) valem como o mesmo período
+      const [inicio, fim] = de && ate && de > ate ? [ate, de] : [de, ate];
+      if (inicio) consulta = consulta.gte('data_etiqueta', inicio);
+      if (fim) consulta = consulta.lte('data_etiqueta', fim);
+      if (inicio || fim) consulta = consulta.order('data_etiqueta', { ascending: false });
       const { data, error } = await consulta
         .order('criado_em', { ascending: false })
         .limit(LIMITE)
@@ -58,12 +75,12 @@ export default function ListaDeOrdens() {
       if (cancelado) return;
       setErro(error ? 'Não foi possível carregar as OS. Confira a internet e tente de novo.' : '');
       setOrdens(data ?? []);
-    }, termo ? 300 : 0);
+    }, termo || de || ate ? 300 : 0);
     return () => {
       cancelado = true;
       clearTimeout(espera);
     };
-  }, [situacao, termo]);
+  }, [situacao, termo, de, ate]);
 
   async function criar(dados: DadosDaOrdem) {
     if (!supabase || salvando) return;
@@ -175,6 +192,48 @@ export default function ListaDeOrdens() {
         </div>
       )}
 
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        {periodos.map((p) => {
+          const ativo = de === p.de && ate === p.ate;
+          return (
+            <button
+              key={p.texto}
+              type="button"
+              aria-pressed={ativo}
+              onClick={() => {
+                setDe(p.de);
+                setAte(p.ate);
+              }}
+              className={`px-3 py-1.5 rounded-full text-sm font-medium border transition ${
+                ativo
+                  ? 'bg-orange-100 text-orange-900 border-orange-400'
+                  : 'bg-white text-slate-700 border-slate-200 hover:border-orange-300'
+              }`}
+            >
+              {p.texto}
+            </button>
+          );
+        })}
+        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
+          {(
+            [
+              ['De', de, setDe],
+              ['Até', ate, setAte],
+            ] as const
+          ).map(([rotulo, valor, mudar]) => (
+            <label key={rotulo} className="flex items-center gap-1.5">
+              {rotulo}
+              <input
+                type="date"
+                value={valor}
+                onChange={(e) => mudar(e.target.value)}
+                className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+
       {erro ? (
         <p role="alert" className="text-red-700 text-center py-10">
           {erro}
@@ -184,7 +243,11 @@ export default function ListaDeOrdens() {
       ) : ordens.length === 0 ? (
         <p className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-slate-600">
           {termo
-            ? 'Nenhuma OS com esse número, cliente ou máquina.'
+            ? `Nenhuma OS com esse número, cliente ou máquina${temPeriodo ? ' nessas datas' : ''}.`
+            : temPeriodo
+              ? `Nenhuma OS nessas datas em "${
+                  situacao === 'aberta' ? 'Em orçamento' : 'Já lançadas no sistema'
+                }".`
             : situacao === 'aberta'
               ? 'Nenhuma OS em orçamento. Clique em "Lançar OS" e digite o número da etiqueta.'
               : 'Nenhuma OS lançada no sistema ainda.'}

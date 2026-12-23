@@ -45,6 +45,13 @@ export function formatarData(data: string) {
   return data.split('-').reverse().join('/');
 }
 
+// Dia no formato do banco (AAAA-MM-DD), que é também como o sv-SE escreve datas
+export function diaDeHoje(diasAtras = 0) {
+  const dia = new Date();
+  dia.setDate(dia.getDate() - diasAtras);
+  return dia.toLocaleDateString('sv-SE');
+}
+
 // Aceita "1.234,56", "12,5" e "12.5". Devolve null se não for um número.
 export function lerNumero(texto: string): number | null {
   const limpo = texto.trim();
