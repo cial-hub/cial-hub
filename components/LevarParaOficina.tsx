@@ -28,6 +28,7 @@ export default function LevarParaOficina({
   // Vem no endereço quando o catálogo foi aberto a partir de uma OS
   const osDoEndereco = useSearchParams().get('os') || '';
   const [numero, setNumero] = useState('');
+  const [cliente, setCliente] = useState('');
   const [busca, setBusca] = useState<{ numero: string; ordem: Ordem | null } | null>(null);
   const [tentativa, setTentativa] = useState(0);
   const [enviando, setEnviando] = useState(false);
@@ -77,6 +78,8 @@ export default function LevarParaOficina({
 
   // Vale só a resposta do número que está no campo agora
   const resposta = numero && busca?.numero === numero ? busca : null;
+  // Veio de uma OS aberta: o número já está decidido, não precisa do campo
+  const osDefinida = Boolean(osDoEndereco) && resposta?.ordem?.id === osDoEndereco;
   const nova = resposta !== null && resposta.ordem === null;
   const ordem = resposta?.ordem?.situacao === 'aberta' ? resposta.ordem : undefined;
   const jaLancada = resposta?.ordem?.situacao === 'lancada' ? resposta.ordem : undefined;
@@ -98,14 +101,25 @@ export default function LevarParaOficina({
     if (!id) {
       const { data, error } = await supabase
         .from('ordens_servico')
-        .insert({ numero, data_etiqueta: new Date().toLocaleDateString('sv-SE'), ...daTela })
+        .insert({
+          numero,
+          data_etiqueta: new Date().toLocaleDateString('sv-SE'),
+          cliente_nome: cliente.trim() || null,
+          ...daTela,
+        })
         .select('id')
         .single();
       falhou = Boolean(error);
       id = data?.id;
-    } else if (ordem && !ordem.modelo && !maquinaDiferente) {
-      const { error } = await supabase.from('ordens_servico').update(daTela).eq('id', id);
-      falhou = Boolean(error);
+    } else if (ordem) {
+      const completar = {
+        ...(!ordem.modelo && !maquinaDiferente ? daTela : {}),
+        ...(!ordem.cliente_nome && cliente.trim() ? { cliente_nome: cliente.trim() } : {}),
+      };
+      if (Object.keys(completar).length > 0) {
+        const { error } = await supabase.from('ordens_servico').update(completar).eq('id', id);
+        falhou = Boolean(error);
+      }
     }
     if (!falhou) {
       const { error } = await supabase.rpc('incluir_pecas_na_os', {
@@ -125,33 +139,37 @@ export default function LevarParaOficina({
   }
 
   return (
-    <form onSubmit={levar} className="border-t border-slate-200 pt-3 space-y-2">
-      <label htmlFor="os-oficina" className="block text-sm font-semibold text-slate-900">
-        Levar para a oficina: número da etiqueta da OS
-      </label>
-      <div className="flex gap-2">
-        <input
-          id="os-oficina"
-          required
-          inputMode="numeric"
-          autoComplete="off"
-          maxLength={20}
-          value={numero}
-          onChange={(e) => {
-            setErro('');
-            setNumero(e.target.value.replace(/\D/g, ''));
-          }}
-          className="flex-1 min-w-0 text-lg font-bold bg-white border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-orange-500"
-        />
-        <button
-          type="submit"
-          disabled={!(ordem || nova) || enviando}
-          className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-700 disabled:opacity-50 text-white font-semibold px-4 rounded-lg text-sm transition"
-        >
-          <ClipboardList className="w-4 h-4" />
-          {enviando ? 'Levando...' : maquinaDiferente ? 'Levar mesmo assim' : 'Levar'}
-        </button>
-      </div>
+    <form
+      onSubmit={levar}
+      className={`space-y-2 ${osDoEndereco ? '' : 'border-t border-slate-200 pt-3'}`}
+    >
+      {osDefinida && ordem ? (
+        <p className="text-slate-900">
+          <span className="block text-xl font-bold">OS {ordem.numero}</span>
+          <span className="block text-sm font-semibold text-orange-700">
+            {descreverMaquina(ordem)}
+          </span>
+          {ordem.cliente_nome && (
+            <span className="block text-sm text-slate-600">{ordem.cliente_nome}</span>
+          )}
+        </p>
+      ) : (
+        <label className="block text-sm font-semibold text-slate-900">
+          Levar para a oficina: número da etiqueta da OS
+          <input
+            required
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={20}
+            value={numero}
+            onChange={(e) => {
+              setErro('');
+              setNumero(e.target.value.replace(/\D/g, ''));
+            }}
+            className="mt-1 w-full text-lg font-bold bg-white border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-orange-500"
+          />
+        </label>
+      )}
 
       <div role="status" className="text-sm">
         {nova && (
@@ -160,7 +178,7 @@ export default function LevarParaOficina({
             Confira com a etiqueta.
           </p>
         )}
-        {ordem && !maquinaDiferente && (
+        {ordem && !maquinaDiferente && !osDefinida && (
           <p className="text-emerald-800">
             OS {ordem.numero} encontrada:{' '}
             {[descreverMaquina(ordem), ordem.cliente_nome].filter(Boolean).join(' • ')}
@@ -181,11 +199,38 @@ export default function LevarParaOficina({
           </p>
         )}
       </div>
+      {(nova || (ordem && !ordem.cliente_nome)) && (
+        <label className="block text-xs font-medium text-slate-700">
+          Primeiro nome do cliente (opcional)
+          <input
+            autoComplete="off"
+            value={cliente}
+            onChange={(e) => setCliente(e.target.value)}
+            className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
+          />
+        </label>
+      )}
       {erro && (
         <p role="alert" className="text-sm text-red-700">
           {erro}
         </p>
       )}
+      <button
+        type="submit"
+        disabled={!(ordem || nova) || enviando}
+        className={`w-full inline-flex items-center justify-center gap-2 disabled:opacity-50 text-white font-semibold py-3 rounded-xl text-sm transition ${
+          osDoEndereco ? 'bg-orange-600 hover:bg-orange-700' : 'bg-slate-900 hover:bg-slate-700'
+        }`}
+      >
+        <ClipboardList className="w-4 h-4" />
+        {enviando
+          ? 'Levando...'
+          : maquinaDiferente
+            ? 'Levar mesmo assim'
+            : ordem
+              ? `Levar as peças para a OS ${ordem.numero}`
+              : 'Levar as peças para a OS'}
+      </button>
     </form>
   );
 }
