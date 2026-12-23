@@ -104,18 +104,17 @@ export function situacaoDoOrcamento(o: Orcamento): { texto: string; cor: string 
     : { texto: 'Conferir estoque', cor: 'bg-indigo-100 text-indigo-800' };
 }
 
-// Prazo para enviar o orçamento ao cliente, em horas, sem contar o domingo
-const PRAZO_DE_ENVIO = 24;
-// O aviso amarelo aparece quando falta este tanto para vencer
-const AVISO_ANTES = 6;
+// Dias para enviar o orçamento ao cliente, sem contar o domingo
+const PRAZO_DE_ENVIO = 1;
 
-function somarHorasSemDomingo(inicio: string, horas: number) {
-  const data = new Date(inicio);
-  for (let restam = horas; restam > 0; ) {
-    if (data.getDay() !== 0) restam--;
-    data.setTime(data.getTime() + 3_600_000);
+function ultimoDiaParaEnviar(desde: string) {
+  const dia = new Date(desde);
+  dia.setHours(0, 0, 0, 0);
+  for (let restam = PRAZO_DE_ENVIO; restam > 0; ) {
+    dia.setDate(dia.getDate() + 1);
+    if (dia.getDay() !== 0) restam--;
   }
-  return data;
+  return dia;
 }
 
 export interface AvisoDeEnvio {
@@ -124,22 +123,21 @@ export interface AvisoDeEnvio {
   cor: string;
 }
 
-// Só avisa enquanto o orçamento espera ser enviado
+// Só avisa enquanto o orçamento espera ser enviado: amarelo no último dia, vermelho depois
 export function avisoDeEnvio(o: Orcamento, agora: Date): AvisoDeEnvio | null {
   if (o.status !== 'pendente') return null;
-  const limite = somarHorasSemDomingo(o.a_enviar_desde, PRAZO_DE_ENVIO);
-  const quando = limite
-    .toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-    .replace(', ', ' às ');
-  if (agora >= limite)
-    return { nivel: 'vencido', texto: `Envio vencido em ${quando}`, cor: 'bg-red-600 text-white' };
-  if (agora >= somarHorasSemDomingo(o.a_enviar_desde, PRAZO_DE_ENVIO - AVISO_ANTES))
-    return {
-      nivel: 'vencendo',
-      texto: `Quase vencendo: enviar até ${quando}`,
-      cor: 'bg-yellow-300 text-slate-900',
-    };
-  return null;
+  const ultimoDia = ultimoDiaParaEnviar(o.a_enviar_desde);
+  const hoje = new Date(agora);
+  hoje.setHours(0, 0, 0, 0);
+  if (hoje < ultimoDia) return null;
+  const data = ultimoDia.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  if (hoje > ultimoDia)
+    return { nivel: 'vencido', texto: `Envio vencido em ${data}`, cor: 'bg-red-600 text-white' };
+  return {
+    nivel: 'vencendo',
+    texto: `Quase vencendo: enviar até ${data}`,
+    cor: 'bg-yellow-300 text-slate-900',
+  };
 }
 
 // Aceita "61 99999-9999" ou "+55 61 99999-9999". Devolve null se não parecer um telefone.
