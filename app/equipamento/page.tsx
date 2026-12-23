@@ -313,29 +313,6 @@ function EquipamentoConteudo() {
     return acc + unit * i.quantidade;
   }, 0);
 
-  function gerarLinkWhatsAppOrcamento() {
-    if (!equipamento) return '#';
-    const linhas = itensOrcamento.map((item, idx) => {
-      const unit = item.peca.preco_referencia ?? 0;
-      const num = item.numero || item.peca.numero_item;
-      const numTxt = num ? `[Nº ${num}] ` : '';
-      // Para fora da loja vai só o código interno, nunca o do fabricante
-      const codTxt = item.peca.sku_infopoint ? `Cód. ${item.peca.sku_infopoint} - ` : '';
-      const precoTxt =
-        unit > 0
-          ? ` | Unit: ${formatarMoeda(unit)} | Sub: ${formatarMoeda(unit * item.quantidade)}`
-          : ' | Valor: sob consulta';
-      return `${idx + 1}. ${item.quantidade}x ${numTxt}${codTxt}${item.peca.nome}${precoTxt}`;
-    });
-
-    const totalTxt = possuiAlgumPreco
-      ? `\n\nTotal geral: ${formatarMoeda(valorTotalGeral)}`
-      : '\n\nValores: a confirmar pela loja.';
-
-    const texto = `Olá, CIAL! Gostaria de solicitar orçamento para o equipamento *${equipamento.marca} ${equipamento.modelo}*:\n\n${linhas.join('\n')}${totalTxt}`;
-    return `https://wa.me/5561996539692?text=${encodeURIComponent(texto)}`;
-  }
-
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 pb-24">
       {avisoToast && (
@@ -822,15 +799,6 @@ function EquipamentoConteudo() {
                     itens={itensOrcamento}
                   />
                 )}
-                <a
-                  href={gerarLinkWhatsAppOrcamento()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 rounded-xl text-sm transition"
-                >
-                  <Phone className="w-4 h-4" />
-                  Enviar orçamento completo no WhatsApp
-                </a>
                 <LevarParaOficina
                   equipamento={equipamento}
                   itens={itensOrcamento.map((i) => ({ pecaId: i.peca.id, quantidade: i.quantidade }))}

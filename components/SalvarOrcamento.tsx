@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ClipboardCheck } from 'lucide-react';
+import { useLoja } from '@/lib/lojas';
 import { UNIDADES, numeroWhatsApp } from '@/lib/orcamento';
 import { supabase } from '@/lib/supabase';
 
@@ -15,13 +16,14 @@ const CHAVE_UNIDADE = 'cial-unidade';
 
 export default function SalvarOrcamento({ equipamento, itens }: Props) {
   const router = useRouter();
+  const loja = useLoja();
   const [nome, setNome] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [unidade, setUnidade] = useState('');
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
 
-  // Cada aparelho costuma ficar numa loja só
+  // Só para a senha antiga da equipe, que não diz a loja: lembra a última escolhida no aparelho
   useEffect(() => {
     const guardada = localStorage.getItem(CHAVE_UNIDADE);
     if (guardada && UNIDADES.includes(guardada)) setUnidade(guardada);
@@ -37,7 +39,7 @@ export default function SalvarOrcamento({ equipamento, itens }: Props) {
     setErro('');
     setSalvando(true);
     const { data, error } = await supabase.rpc('criar_orcamento', {
-      p_unidade: unidade,
+      p_unidade: loja ?? unidade,
       p_cliente_nome: nome.trim(),
       p_cliente_whatsapp: whatsapp.trim() || null,
       p_equipamento: equipamento,
@@ -52,7 +54,7 @@ export default function SalvarOrcamento({ equipamento, itens }: Props) {
       setErro('Não foi possível salvar. Confira a internet e tente de novo.');
       return;
     }
-    localStorage.setItem(CHAVE_UNIDADE, unidade);
+    if (!loja) localStorage.setItem(CHAVE_UNIDADE, unidade);
     router.push(`/orcamento?id=${data}`);
   }
 
@@ -65,7 +67,7 @@ export default function SalvarOrcamento({ equipamento, itens }: Props) {
         Nome do cliente
         <input required value={nome} onChange={(e) => setNome(e.target.value)} className={campo} />
       </label>
-      <div className="grid grid-cols-2 gap-2">
+      <div className={loja ? undefined : 'grid grid-cols-2 gap-2'}>
         <label className="block text-xs font-medium text-slate-700">
           WhatsApp do cliente
           <input
@@ -79,20 +81,22 @@ export default function SalvarOrcamento({ equipamento, itens }: Props) {
             className={campo}
           />
         </label>
-        <label className="block text-xs font-medium text-slate-700">
-          Loja
-          <select
-            required
-            value={unidade}
-            onChange={(e) => setUnidade(e.target.value)}
-            className={campo}
-          >
-            <option value="">Escolha...</option>
-            {UNIDADES.map((u) => (
-              <option key={u}>{u}</option>
-            ))}
-          </select>
-        </label>
+        {!loja && (
+          <label className="block text-xs font-medium text-slate-700">
+            Loja
+            <select
+              required
+              value={unidade}
+              onChange={(e) => setUnidade(e.target.value)}
+              className={campo}
+            >
+              <option value="">Escolha...</option>
+              {UNIDADES.map((u) => (
+                <option key={u}>{u}</option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       {erro && (
         <p role="alert" className="text-sm text-red-700">
