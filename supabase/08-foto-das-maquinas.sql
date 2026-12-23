@@ -12,3 +12,8 @@ $$;
 revoke all on function public.pedido_maquinas() from public;
 grant execute on function public.pedido_maquinas() to anon, authenticated;
 commit;
+
+-- Rodar depois de publicar o site, quando os arquivos de public/maquinas/ já estiverem no ar.
+update public.equipamentos set foto_capa_url = '/maquinas/ms-162.webp' where marca = 'STIHL' and modelo = 'MS 162';
+update public.equipamentos set foto_capa_url = '/maquinas/ms-250.webp' where marca = 'STIHL' and modelo = 'MS 250';
+update public.equipamentos set foto_capa_url = '/maquinas/fs-161.webp' where marca = 'STIHL' and modelo = 'FS 161';
