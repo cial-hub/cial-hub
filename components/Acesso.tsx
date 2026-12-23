@@ -9,7 +9,7 @@ import { supabase } from '@/lib/supabase';
 import Logo from '@/components/Logo';
 
 // Abrem sem a senha da loja; cada uma tem a própria proteção no banco
-const CAMINHOS_SEM_SENHA = ['/pedido', '/redefinir-senha'];
+const CAMINHOS_SEM_SENHA = ['/pedido', '/solicitar-orcamento', '/redefinir-senha'];
 
 const CHAVE_LOJA = 'cial-loja';
 
