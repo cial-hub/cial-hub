@@ -34,6 +34,7 @@ export function nomeDaMarca(marca: string) {
 // Marca sem logo aparece só com o nome.
 const LOGOS: Record<string, string> = {
   stihl: '/marcas/stihl.svg',
+  branco: '/marcas/branco.svg',
 };
 
 export function logoDaMarca(marca: string): string | undefined {
@@ -48,11 +49,14 @@ function plural(palavra: string) {
   return palavra;
 }
 
-// "ROÇADEIRA " vira "Roçadeiras"; "CORTADOR DE GRAMA" vira "Cortadores de grama"
+// "ROÇADEIRA " vira "Roçadeiras"; "CORTADOR DE GRAMA" vira "Cortadores de grama";
+// "FERRAMENTA MULTIFUNCIONAL" vira "Ferramentas multifuncionais"
 export function nomeDoTipo(categoria: string) {
-  const [primeira, ...resto] = categoria.replace(/\s+/g, ' ').trim().toLowerCase().split(' ');
-  if (!primeira) return 'Outros equipamentos';
-  const nome = [plural(primeira), ...resto].join(' ');
+  const palavras = categoria.replace(/\s+/g, ' ').trim().toLowerCase().split(' ');
+  if (!palavras[0]) return 'Outros equipamentos';
+  const ligacao = palavras.findIndex((p) => /^(de|do|da|dos|das|a|à|para|com|e)$/.test(p));
+  const fim = ligacao === -1 ? palavras.length : ligacao;
+  const nome = palavras.map((p, i) => (i < fim ? plural(p) : p)).join(' ');
   return nome.charAt(0).toUpperCase() + nome.slice(1);
 }
 
@@ -68,8 +72,15 @@ function agrupar(maquinas: Maquina[], nomear: (m: Maquina) => string): Grupo[] {
   return Array.from(grupos.values()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
+// Cerca de 80% do uso da CIAL: vem primeiro e já aberta na tela inicial
+const MARCA_PRINCIPAL = 'stihl';
+
+export const ehMarcaPrincipal = (marca: Grupo) => marca.chave === MARCA_PRINCIPAL;
+
 export const agruparPorMarca = (maquinas: Maquina[]) =>
-  agrupar(maquinas, (m) => nomeDaMarca(m.marca));
+  agrupar(maquinas, (m) => nomeDaMarca(m.marca)).sort(
+    (a, b) => Number(ehMarcaPrincipal(b)) - Number(ehMarcaPrincipal(a))
+  );
 
 // Dentro do tipo, MS 162 vem antes de MS 1000
 export const agruparPorTipo = (maquinas: Maquina[]) =>

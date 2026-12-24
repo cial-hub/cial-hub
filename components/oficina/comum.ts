@@ -18,6 +18,7 @@ export interface Item {
   quantidade: number;
   preco_unitario: number | null;
   pecas: {
+    marca: string;
     sku_infopoint: string | null;
     estoque_cache: number | null;
     endereco_estoque: string | null;
