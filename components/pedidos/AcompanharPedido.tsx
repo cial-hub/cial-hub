@@ -1,11 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { FINALIDADES, Finalidade } from '@/lib/pedidosInternos';
+import AlterarPedido from '@/components/pedidos/AlterarPedido';
+import HistoricoDoPedido from '@/components/pedidos/HistoricoDoPedido';
+import { Alteracao, FINALIDADES, Finalidade, podeAlterar } from '@/lib/pedidosInternos';
 import { supabase } from '@/lib/supabase';
 
 interface Item {
+  item_id: string;
   nome: string;
   codigo: string | null;
   quantidade: number;
@@ -21,6 +24,7 @@ interface Pedido {
   finalidade: Finalidade;
   criado_em: string;
   itens: Item[];
+  alteracoes: Alteracao[];
 }
 
 function situacaoDoItem(i: Item) {
@@ -37,15 +41,23 @@ export default function AcompanharPedido({ id, novo }: { id: string; novo: boole
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [situacao, setSituacao] = useState<'carregando' | 'pronto' | 'erro'>('carregando');
 
-  useEffect(() => {
-    async function carregar() {
-      const resposta = await supabase?.rpc('pedido_acompanhar', { p_id: id });
-      if (!resposta || resposta.error) return setSituacao('erro');
-      setPedido(resposta.data);
-      setSituacao('pronto');
-    }
-    carregar();
+  const [alterando, setAlterando] = useState(false);
+
+  const carregar = useCallback(async () => {
+    const resposta = await supabase?.rpc('pedido_acompanhar', { p_id: id });
+    if (!resposta || resposta.error) return setSituacao('erro');
+    setPedido(resposta.data);
+    setSituacao('pronto');
   }, [id]);
+
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+
+  function fecharAlteracao() {
+    setAlterando(false);
+    carregar();
+  }
 
   if (situacao === 'carregando')
     return <p className="text-slate-500 text-center py-12">Carregando pedido...</p>;
@@ -56,6 +68,8 @@ export default function AcompanharPedido({ id, novo }: { id: string; novo: boole
       </p>
     );
   if (!pedido) return <p className="text-slate-600 text-center py-12">Pedido não encontrado.</p>;
+
+  const aberto = pedido.itens.some((i) => !i.cancelado && i.separada + i.comprada < i.quantidade);
 
   return (
     <>
@@ -83,12 +97,36 @@ export default function AcompanharPedido({ id, novo }: { id: string; novo: boole
           </li>
         ))}
       </ul>
-      <Link
-        href="/pedir-pecas"
-        className="mt-5 inline-block bg-orange-600 hover:bg-orange-700 text-white font-semibold px-5 py-3 rounded-lg text-sm"
-      >
-        Fazer outro pedido
-      </Link>
+      <div className="mt-3">
+        <HistoricoDoPedido alteracoes={pedido.alteracoes} />
+      </div>
+      {alterando && (
+        <div className="mt-5">
+          <AlterarPedido
+            id={id}
+            itens={pedido.itens.filter(podeAlterar).map((i) => ({ ...i, id: i.item_id }))}
+            aoSalvar={fecharAlteracao}
+            aoFechar={fecharAlteracao}
+          />
+        </div>
+      )}
+      <div className="mt-5 flex flex-wrap gap-2">
+        {aberto && !alterando && (
+          <button
+            type="button"
+            onClick={() => setAlterando(true)}
+            className="rounded-lg border border-orange-600 bg-white px-5 py-3 text-sm font-semibold text-orange-700 hover:bg-orange-50"
+          >
+            Alterar pedido
+          </button>
+        )}
+        <Link
+          href="/pedir-pecas"
+          className="bg-orange-600 hover:bg-orange-700 text-white font-semibold px-5 py-3 rounded-lg text-sm"
+        >
+          Fazer outro pedido
+        </Link>
+      </div>
     </>
   );
 }
