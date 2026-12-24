@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { FormEvent, Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -16,6 +16,7 @@ import {
   Share2,
   Trash2,
 } from 'lucide-react';
+import CampoQuantidade from '@/components/CampoQuantidade';
 import {
   Conferencia,
   ETAPAS,
@@ -34,6 +35,7 @@ import {
   quantidadeAtendida,
   semPreco,
   situacaoDoOrcamento,
+  textoDaSolicitacaoDePreco,
   textoDoOrcamento,
   totalDoOrcamento,
 } from '@/lib/orcamento';
@@ -99,7 +101,12 @@ function LinhaItem({
   }
 
   const opcoes: { valor: Conferencia; texto: string; ativo: string }[] = [
-    { valor: 'tem', texto: 'Tem', ativo: 'bg-emerald-600 border-emerald-600 text-white' },
+    // Sem preço na Infopoint a peça costuma vir de fora: "Não tem" a tiraria do total
+    {
+      valor: 'tem',
+      texto: minimo === null ? 'Tem ou encomenda' : 'Tem',
+      ativo: 'bg-emerald-600 border-emerald-600 text-white',
+    },
     ...(item.quantidade > 1
       ? [{ valor: 'parcial' as const, texto: 'Tem parte', ativo: 'bg-amber-500 border-amber-500 text-slate-900' }]
       : []),
@@ -228,6 +235,93 @@ function LinhaItem({
   );
 }
 
+// Peça sob consulta: entra no orçamento só quando o preço novo é informado aqui
+function LinhaSemPreco({
+  item,
+  bloqueado,
+  aoInformarPreco,
+  aoMudarQuantidade,
+  aoRemover,
+}: {
+  item: ItemSalvo;
+  bloqueado: boolean;
+  aoInformarPreco: (preco: number) => void;
+  aoMudarQuantidade: (quantidade: number) => void;
+  aoRemover?: () => void;
+}) {
+  // Se a peça passou a ter preço na Infopoint, ele já vem preenchido
+  const minimo = precoMinimo(item);
+  const [preco, setPreco] = useState(minimo?.toFixed(2).replace('.', ',') ?? '');
+  const [erro, setErro] = useState('');
+
+  function informar(e: FormEvent) {
+    e.preventDefault();
+    const valor = lerPreco(preco);
+    if (!valor) return setErro('Digite o preço. Exemplo: 12,50');
+    if (minimo !== null && valor < minimo)
+      return setErro(`O preço não pode ser menor que ${formatarMoeda(minimo)}, o valor da Infopoint.`);
+    aoInformarPreco(valor);
+  }
+
+  return (
+    <li className="border border-amber-200 bg-white rounded-xl p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="font-mono text-xs font-semibold text-orange-700">
+            {item.numero_desenho && `Nº ${item.numero_desenho} • `}
+            {item.codigo}
+            {item.pecas?.sku_infopoint && ` • Interno ${item.pecas.sku_infopoint}`}
+          </div>
+          <div className="text-sm font-medium">{item.nome}</div>
+          {bloqueado && <div className="text-xs text-slate-600 mt-0.5">{item.quantidade} un.</div>}
+        </div>
+        {!bloqueado && aoRemover && (
+          <button
+            onClick={aoRemover}
+            aria-label={`Remover ${item.nome}`}
+            className="text-slate-400 hover:text-red-600 p-1"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+      {!bloqueado && (
+        <form onSubmit={informar} className="mt-3 flex flex-wrap items-end gap-3">
+          <div className="text-xs font-medium text-slate-600">
+            <span className="block mb-1">Quantidade</span>
+            <CampoQuantidade
+              nome={item.nome}
+              quantidade={item.quantidade}
+              // Para tirar a peça existe a lixeira
+              aoMudar={(nova) => nova > 0 && aoMudarQuantidade(nova)}
+            />
+          </div>
+          <label className="text-xs font-medium text-slate-600">
+            Preço unitário (R$)
+            <input
+              inputMode="decimal"
+              value={preco}
+              onChange={(e) => {
+                setPreco(e.target.value);
+                setErro('');
+              }}
+              className={`${CAMPO} block mt-1 w-28`}
+            />
+          </label>
+          <button type="submit" className={BOTAO_CLARO}>
+            Colocar no orçamento
+          </button>
+        </form>
+      )}
+      {erro && (
+        <p role="alert" className="text-xs text-red-700 mt-2">
+          {erro}
+        </p>
+      )}
+    </li>
+  );
+}
+
 function OrcamentoConteudo() {
   const id = useSearchParams().get('id') ?? '';
   const [orcamento, setOrcamento] = useState<Orcamento | null>(null);
@@ -237,6 +331,7 @@ function OrcamentoConteudo() {
   const [aviso, setAviso] = useState('');
   const [exibicao, setExibicao] = useState<ExibicaoDePreco>('por_peca');
   const [copiado, setCopiado] = useState(false);
+  const [solicitacaoCopiada, setSolicitacaoCopiada] = useState(false);
   const [whatsapp, setWhatsapp] = useState('');
   const agora = useAgora();
 
@@ -277,7 +372,9 @@ function OrcamentoConteudo() {
   const itens = o.orcamento_itens;
   const encerrado = o.status === 'vendido' || o.status === 'nao_vendido';
   const conferido = estoqueConferido(itens);
-  const faltam = itens.filter((i) => i.conferencia === 'pendente').length;
+  const comPreco = itens.filter((i) => !semPreco(i));
+  const sobConsulta = itens.filter(semPreco);
+  const faltam = comPreco.filter((i) => i.conferencia === 'pendente').length;
   const vendaveis = itens.filter((i) => quantidadeAtendida(i) > 0);
   const situacao = situacaoDoOrcamento(o);
   const avisoPrazo = avisoDeEnvio(o, agora);
@@ -386,6 +483,16 @@ function OrcamentoConteudo() {
     }
   }
 
+  async function copiarSolicitacao() {
+    try {
+      await navigator.clipboard.writeText(textoDaSolicitacaoDePreco(sobConsulta));
+      setSolicitacaoCopiada(true);
+      setTimeout(() => setSolicitacaoCopiada(false), 2500);
+    } catch {
+      setAviso('Não foi possível copiar. Selecione os códigos na lista e copie.');
+    }
+  }
+
   const mudarStatus = (status: StatusOrcamento) => mudarOrcamento({ status });
 
   return (
@@ -466,8 +573,13 @@ function OrcamentoConteudo() {
             Imprimir folha de conferência
           </button>
         )}
+        {comPreco.length === 0 && (
+          <p className="text-sm text-slate-600">
+            Nenhuma peça com preço ainda. Veja a solicitação de preço abaixo.
+          </p>
+        )}
         <ul className="space-y-3">
-          {itens.map((i) => (
+          {comPreco.map((i) => (
             <LinhaItem
               key={i.id}
               item={i}
@@ -481,12 +593,12 @@ function OrcamentoConteudo() {
           <span>Total</span>
           <span className="text-orange-700">{formatarMoeda(totalDoOrcamento(itens))}</span>
         </div>
-        {/* Guarda o espaço: se a linha sumisse ao sair do preço, os botões abaixo pulariam no clique */}
-        <p
-          className={`text-xs text-slate-600 text-right ${itens.some(semPreco) ? '' : 'invisible'}`}
-        >
-          Não inclui os itens sem preço.
-        </p>
+        {sobConsulta.length > 0 && (
+          <p className="text-xs text-slate-600 text-right">
+            Não inclui {sobConsulta.length === 1 ? 'a peça' : `as ${sobConsulta.length} peças`} sob
+            consulta.
+          </p>
+        )}
         <label className="block text-sm font-medium text-slate-700 mt-4">
           Observações para o cliente
           <textarea
@@ -508,13 +620,51 @@ function OrcamentoConteudo() {
         </label>
       </div>
 
+      {sobConsulta.length > 0 && (
+        <div className="bg-amber-50 rounded-xl border border-amber-300 p-5">
+          <h2 className="text-base font-bold">Solicitação de preço ({sobConsulta.length})</h2>
+          <p className="text-sm text-slate-700 mb-3">
+            Peças sob consulta, fora do total.
+            {!encerrado && ' Peça o preço atual e, quando chegar, digite aqui.'}
+          </p>
+          {!encerrado && (
+            <button onClick={copiarSolicitacao} className={`${BOTAO_CLARO} mb-4`}>
+              <Copy className="w-4 h-4" />
+              {solicitacaoCopiada ? 'Copiado' : 'Copiar lista para pedir preço'}
+            </button>
+          )}
+          <ul className="space-y-3">
+            {sobConsulta.map((i) => (
+              <LinhaSemPreco
+                key={i.id}
+                item={i}
+                bloqueado={encerrado}
+                aoInformarPreco={(preco) => mudarItem(i.id, { preco_unitario_cotado: preco })}
+                aoMudarQuantidade={(quantidade) =>
+                  mudarItem(i.id, {
+                    quantidade,
+                    conferencia: 'pendente',
+                    quantidade_disponivel: null,
+                  })
+                }
+                aoRemover={itens.length > 1 ? () => removerItem(i.id) : undefined}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
+
       {!encerrado && (
         <div className="bg-white rounded-xl border border-slate-200 p-5">
           <h2 className="text-base font-bold">2. Envie o orçamento ao cliente</h2>
           {!conferido ? (
             <p className="text-sm text-amber-900 mt-1">
-              {faltam === 1 ? 'Falta conferir 1 peça' : `Faltam conferir ${faltam} peças`} para
-              liberar o envio.
+              {comPreco.length === 0
+                ? 'Falta o preço das peças'
+                : faltam === 1
+                  ? 'Falta conferir 1 peça'
+                  : `Faltam conferir ${faltam} peças`}{' '}
+              para liberar o envio.
             </p>
           ) : (
             <ol className="list-decimal pl-5 text-sm text-slate-700 mt-1 space-y-0.5">
@@ -645,10 +795,20 @@ function OrcamentoConteudo() {
               : 'Começa depois que o orçamento for enviado ao cliente.'}
           </p>
         )}
+        {o.status === 'enviado' && sobConsulta.length > 0 && (
+          <p className="text-sm text-amber-900 mt-1">
+            Para virar pedido, coloque o preço das peças sob consulta ou remova-as do orçamento.
+          </p>
+        )}
         {!encerrado ? (
           <div className="flex flex-wrap gap-2 mt-3">
             <button
-              disabled={o.status !== 'enviado' || !conferido || vendaveis.length === 0}
+              disabled={
+                o.status !== 'enviado' ||
+                !conferido ||
+                vendaveis.length === 0 ||
+                sobConsulta.length > 0
+              }
               onClick={() => mudarStatus('vendido')}
               className={`${BOTAO} bg-orange-600 enabled:hover:bg-orange-700 text-white`}
             >

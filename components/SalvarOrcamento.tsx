@@ -10,11 +10,13 @@ import { supabase } from '@/lib/supabase';
 interface Props {
   equipamento: string;
   itens: { peca: { id: string }; quantidade: number; numero?: string }[];
+  // Todas as peças são sob consulta: não há estoque para conferir ainda
+  soPedirPreco?: boolean;
 }
 
 const CHAVE_UNIDADE = 'cial-unidade';
 
-export default function SalvarOrcamento({ equipamento, itens }: Props) {
+export default function SalvarOrcamento({ equipamento, itens, soPedirPreco }: Props) {
   const router = useRouter();
   const loja = useLoja();
   const [nome, setNome] = useState('');
@@ -109,7 +111,11 @@ export default function SalvarOrcamento({ equipamento, itens }: Props) {
         className="w-full inline-flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white font-semibold py-3 rounded-xl text-sm transition"
       >
         <ClipboardCheck className="w-4 h-4" />
-        {salvando ? 'Salvando...' : 'Salvar e conferir estoque'}
+        {salvando
+          ? 'Salvando...'
+          : soPedirPreco
+            ? 'Salvar e solicitar preço'
+            : 'Salvar e conferir estoque'}
       </button>
     </form>
   );

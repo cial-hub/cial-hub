@@ -71,19 +71,29 @@ export function totalDoOrcamento(itens: ItemSalvo[]) {
   return centavos / 100;
 }
 
-// Preço da Infopoint: o vendedor pode cobrar mais, nunca menos (o banco também recusa)
+// Preço que vale para vender; nulo quando a peça é "Sob consulta".
 // R$ 1,00 sem código da Infopoint é valor provisório do cadastro antigo: não conta como preço.
-export function precoMinimo(item: ItemSalvo) {
-  const preco = item.pecas?.preco_referencia || null;
-  return preco === 1 && !item.pecas?.sku_infopoint ? null : preco;
+export function precoDoCadastro(
+  peca: { sku_infopoint?: string | null; preco_referencia?: number | null } | null | undefined
+) {
+  const preco = peca?.preco_referencia || null;
+  return preco === 1 && !peca?.sku_infopoint ? null : preco;
 }
 
+// Preço da Infopoint: o vendedor pode cobrar mais, nunca menos (o banco também recusa)
+export function precoMinimo(item: ItemSalvo) {
+  return precoDoCadastro(item.pecas);
+}
+
+// Peça sob consulta: fica na solicitação de preço, fora da soma, até alguém informar o valor
 export function semPreco(item: ItemSalvo) {
   return !item.preco_unitario_cotado && quantidadeAtendida(item) > 0;
 }
 
+// As peças que esperam preço não seguram o envio das outras
 export function estoqueConferido(itens: ItemSalvo[]) {
-  return itens.length > 0 && itens.every((i) => i.conferencia !== 'pendente');
+  const comPreco = itens.filter((i) => !semPreco(i));
+  return comPreco.length > 0 && comPreco.every((i) => i.conferencia !== 'pendente');
 }
 
 export const ETAPAS = ['Orçamento', 'Conferência de estoque', 'Negociação', 'Pedido'];
@@ -99,6 +109,8 @@ export function situacaoDoOrcamento(o: Orcamento): { texto: string; cor: string 
   if (o.status === 'vendido') return { texto: 'Pedido', cor: 'bg-emerald-100 text-emerald-800' };
   if (o.status === 'nao_vendido') return { texto: 'Não fechou', cor: 'bg-slate-200 text-slate-700' };
   if (o.status === 'enviado') return { texto: 'Em negociação', cor: 'bg-sky-100 text-sky-800' };
+  if (o.orcamento_itens.length > 0 && o.orcamento_itens.every(semPreco))
+    return { texto: 'Aguardando preço', cor: 'bg-amber-100 text-amber-900' };
   return estoqueConferido(o.orcamento_itens)
     ? { texto: 'Pronto para enviar', cor: 'bg-orange-100 text-orange-800' }
     : { texto: 'Conferir estoque', cor: 'bg-indigo-100 text-indigo-800' };
@@ -160,28 +172,48 @@ export function lerPreco(texto: string): number | null | undefined {
 }
 
 export function textoDoOrcamento(o: Orcamento, exibicao: ExibicaoDePreco) {
-  const linhas = o.orcamento_itens.map((i, idx) => {
+  // O cliente recebe só o código interno, nunca o do fabricante
+  const descrever = (i: ItemSalvo) =>
+    `${i.pecas?.sku_infopoint ? `Cód. ${i.pecas.sku_infopoint} - ` : ''}${i.nome}`;
+  const sobConsulta = o.orcamento_itens.filter(semPreco);
+  const linhas = o.orcamento_itens.filter((i) => !semPreco(i)).map((i, idx) => {
     const qtd = quantidadeAtendida(i);
-    // O cliente recebe só o código interno, nunca o do fabricante
-    const interno = i.pecas?.sku_infopoint;
-    const inicio = `${idx + 1}. ${interno ? `Cód. ${interno} - ` : ''}${i.nome}`;
+    const inicio = `${idx + 1}. ${descrever(i)}`;
     if (qtd === 0) return `${inicio}\n   Indisponível no momento`;
     const quantos = qtd < i.quantidade ? `${qtd} de ${i.quantidade} un. disponíveis` : `${qtd} un.`;
-    if (exibicao === 'so_total')
-      return `${inicio}\n   ${quantos}${semPreco(i) ? ' (valor a confirmar)' : ''}`;
-    const valor = i.preco_unitario_cotado
-      ? `${formatarMoeda(i.preco_unitario_cotado)} = ${formatarMoeda(i.preco_unitario_cotado * qtd)}`
-      : 'valor a confirmar';
-    return `${inicio}\n   ${quantos} x ${valor}`;
+    if (exibicao === 'so_total') return `${inicio}\n   ${quantos}`;
+    const preco = i.preco_unitario_cotado ?? 0;
+    return `${inicio}\n   ${quantos} x ${formatarMoeda(preco)} = ${formatarMoeda(preco * qtd)}`;
   });
   const total = totalDoOrcamento(o.orcamento_itens);
-  const faltaPreco = o.orcamento_itens.some(semPreco);
   return [
     `Olá${o.cliente_nome ? `, ${o.cliente_nome}` : ''}! Segue o orçamento nº ${o.numero} da CIAL ${o.unidade}${
       o.equipamento ? ` para ${o.equipamento}` : ''
     }:`,
     linhas.join('\n'),
-    `*Total: ${formatarMoeda(total)}*${faltaPreco ? ' (sem os itens com valor a confirmar)' : ''}`,
+    `*Total: ${formatarMoeda(total)}*`,
+    ...(sobConsulta.length > 0
+      ? [
+          [
+            'Sob consulta (fora do total, vamos confirmar o preço):',
+            ...sobConsulta.map((i) => `- ${descrever(i)}: ${quantidadeAtendida(i)} un.`),
+          ].join('\n'),
+        ]
+      : []),
     ...(o.observacoes ? [o.observacoes] : []),
   ].join('\n\n');
+}
+
+// Lista para pedir preço a quem vende a peça. Uso interno: traz o código do fabricante.
+export function textoDaSolicitacaoDePreco(itens: ItemSalvo[]) {
+  const porPeca = new Map<string, { nome: string; codigo: string; quantidade: number }>();
+  for (const i of itens) {
+    const atual = porPeca.get(i.peca_id);
+    if (atual) atual.quantidade += quantidadeAtendida(i);
+    else porPeca.set(i.peca_id, { nome: i.nome, codigo: i.codigo, quantidade: quantidadeAtendida(i) });
+  }
+  return [
+    'Solicitação de preço - CIAL',
+    ...Array.from(porPeca.values(), (p) => `${p.codigo} - ${p.nome}: ${p.quantidade} un.`),
+  ].join('\n');
 }

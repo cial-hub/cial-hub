@@ -79,7 +79,7 @@ export function gerarPdf(o: Orcamento, exibicao: ExibicaoDePreco) {
     startY: y + 2,
     margin: { left: MARGEM, right: MARGEM, bottom: 18 },
     head: [['Código', 'Descrição', 'Qtd.', ...(soTotal ? [] : ['Unitário', 'Subtotal'])]],
-    body: o.orcamento_itens.map((i) => {
+    body: o.orcamento_itens.filter((i) => !semPreco(i)).map((i) => {
       // O cliente recebe só o código interno, nunca o do fabricante
       const interno = i.pecas?.sku_infopoint ?? '-';
       const qtd = quantidadeAtendida(i);
@@ -88,18 +88,17 @@ export function gerarPdf(o: Orcamento, exibicao: ExibicaoDePreco) {
           ? `${i.nome}\n(solicitado: ${i.quantidade}, disponível: ${qtd})`
           : i.nome;
       if (soTotal) {
-        const nota =
-          qtd === 0 ? '\nIndisponível no momento' : semPreco(i) ? '\nValor a confirmar' : '';
+        const nota = qtd === 0 ? '\nIndisponível no momento' : '';
         return [interno, nome + nota, String(qtd)];
       }
       if (qtd === 0) return [interno, i.nome, '0', { content: 'Indisponível no momento', colSpan: 2 }];
-      const preco = i.preco_unitario_cotado;
+      const preco = i.preco_unitario_cotado ?? 0;
       return [
         interno,
         nome,
         String(qtd),
-        preco ? formatarMoeda(preco) : 'A confirmar',
-        preco ? formatarMoeda(preco * qtd) : 'A confirmar',
+        formatarMoeda(preco),
+        formatarMoeda(preco * qtd),
       ];
     }),
     styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2.4, textColor: 30 },
@@ -130,11 +129,37 @@ export function gerarPdf(o: Orcamento, exibicao: ExibicaoDePreco) {
     align: 'right',
   });
   doc.setFont('helvetica', 'normal').setFontSize(10);
-  if (o.orcamento_itens.some(semPreco)) {
-    y += 6;
-    doc.text('Não inclui os itens com valor a confirmar.', largura - MARGEM, y, { align: 'right' });
+  if (observacoes.length) {
+    doc.text(observacoes, MARGEM, y + 10);
+    y += 10 + (observacoes.length - 1) * 5;
   }
-  if (observacoes.length) doc.text(observacoes, MARGEM, y + 10);
+
+  const sobConsulta = o.orcamento_itens.filter(semPreco);
+  if (sobConsulta.length > 0) {
+    // Título, cabeçalho e a primeira peça ficam na mesma página
+    if (y + 40 > altura - 18) {
+      doc.addPage();
+      y = 8;
+    }
+    doc.setFont('helvetica', 'bold').setFontSize(11);
+    doc.text('Peças sob consulta (fora do total, vamos confirmar o preço)', MARGEM, y + 12);
+    autoTable(doc, {
+      startY: y + 15,
+      margin: { left: MARGEM, right: MARGEM, bottom: 18 },
+      head: [['Código', 'Descrição', 'Qtd.']],
+      body: sobConsulta.map((i) => [
+        i.pecas?.sku_infopoint ?? '-',
+        i.nome,
+        String(quantidadeAtendida(i)),
+      ]),
+      styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2.4, textColor: 30 },
+      headStyles: { fillColor: [71, 85, 105], textColor: 255 },
+      columnStyles: { 0: { cellWidth: 22 }, 2: { cellWidth: 14, halign: 'right' } },
+      didParseCell: ({ section, column, cell }) => {
+        if (section === 'head' && column.index === 2) cell.styles.halign = 'right';
+      },
+    });
+  }
 
   rodape(doc, 'CIAL: Taguatinga, Planaltina, Núcleo Bandeirante e Distribuidora');
   return doc;
