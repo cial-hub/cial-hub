@@ -72,8 +72,15 @@ function agrupar(maquinas: Maquina[], nomear: (m: Maquina) => string): Grupo[] {
   return Array.from(grupos.values()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
+// Cerca de 80% do uso da CIAL: vem primeiro e já aberta na tela inicial
+const MARCA_PRINCIPAL = 'stihl';
+
+export const ehMarcaPrincipal = (marca: Grupo) => marca.chave === MARCA_PRINCIPAL;
+
 export const agruparPorMarca = (maquinas: Maquina[]) =>
-  agrupar(maquinas, (m) => nomeDaMarca(m.marca));
+  agrupar(maquinas, (m) => nomeDaMarca(m.marca)).sort(
+    (a, b) => Number(ehMarcaPrincipal(b)) - Number(ehMarcaPrincipal(a))
+  );
 
 // Dentro do tipo, MS 162 vem antes de MS 1000
 export const agruparPorTipo = (maquinas: Maquina[]) =>

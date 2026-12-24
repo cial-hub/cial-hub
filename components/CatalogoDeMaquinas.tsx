@@ -10,6 +10,7 @@ import {
   agruparPorMarca,
   agruparPorTipo,
   buscarMaquinas,
+  ehMarcaPrincipal,
   fotoDoTipo,
   linkDoCatalogo,
   logoDaMarca,
@@ -36,12 +37,20 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
   const marcas = agruparPorMarca(maquinas);
   const buscando = busca.trim() !== '';
   // A busca olha o catálogo inteiro, seja qual for a marca ou o tipo escolhido
-  const marca = buscando ? undefined : marcas.find((m) => m.chave === parametros.get('marca'));
+  // Sem escolha, abre a primeira, que é a marca principal
+  const marca = buscando
+    ? undefined
+    : marcas.find((m) => m.chave === parametros.get('marca')) ?? marcas[0];
   const daMarca = marca?.maquinas ?? maquinas;
   const tipos = agruparPorTipo(daMarca);
   const tipo = buscando ? undefined : tipos.find((t) => t.chave === parametros.get('tipo'));
 
-  const visiveis = buscando ? buscarMaquinas(maquinas, busca) : tipo?.maquinas ?? daMarca;
+  // Fora da marca principal, os tipos são pastas: os modelos só aparecem depois de abrir uma
+  const emPastas = marca !== undefined && !ehMarcaPrincipal(marca);
+
+  const visiveis = buscando
+    ? buscarMaquinas(maquinas, busca)
+    : tipo?.maquinas ?? (emPastas ? [] : daMarca);
 
   function opcao(
     texto: string,
@@ -81,7 +90,7 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
   function opcaoDeTipo(t?: Grupo) {
     const nome = t?.nome ?? 'Todos';
     const total = t?.maquinas.length ?? daMarca.length;
-    const ativa = !buscando && t === tipo;
+    const ativa = t === tipo;
     const href = linkDoCatalogo(pagina, marca?.chave, t?.chave);
     // Sem nenhuma foto cadastrada, os botões ficam baixos, só com o nome
     if (!tiposComFoto) return opcao(nome, total, ativa, href, 'h-full px-3 py-3');
@@ -133,13 +142,6 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
       <nav aria-label="Marcas" className="mt-6">
         <h2 className="text-lg font-bold mb-2">Marca</h2>
         <ul className="flex flex-wrap gap-2">
-          {opcao(
-            'Todas',
-            maquinas.length,
-            !buscando && !marca,
-            linkDoCatalogo(pagina, undefined, tipo?.chave),
-            'h-14 px-4'
-          )}
           {marcas.map((m) =>
             opcao(
               m.nome,
@@ -153,13 +155,16 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
         </ul>
       </nav>
 
-      <nav aria-label="Tipos de equipamento" className="mt-6">
-        <h2 className="text-lg font-bold mb-2">Equipamento</h2>
-        <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-          {opcaoDeTipo()}
-          {tipos.map((t) => opcaoDeTipo(t))}
-        </ul>
-      </nav>
+      {/* Na busca, o resultado vem logo abaixo, de todas as marcas */}
+      {!buscando && (
+        <nav aria-label="Tipos de equipamento" className="mt-6">
+          <h2 className="text-lg font-bold mb-2">Equipamento</h2>
+          <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+            {!emPastas && opcaoDeTipo()}
+            {tipos.map((t) => opcaoDeTipo(t))}
+          </ul>
+        </nav>
+      )}
 
       <div aria-live="polite" className="mt-8">
         {buscando && (
