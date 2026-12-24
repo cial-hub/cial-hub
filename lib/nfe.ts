@@ -3,6 +3,7 @@ export interface ItemDaNota {
   numero: string;
   descricao: string;
   texto: string;
+  series: string[];
 }
 
 export interface NotaLida {
@@ -11,6 +12,12 @@ export interface NotaLida {
   data: string;
   itens: ItemDaNota[];
   complemento: string;
+}
+
+// O Infopoint escreve a série como lote: "Lote: 300000001, Qtde: 1,000"
+function seriesDoItem(detalhe: string) {
+  const achadas = Array.from(detalhe.matchAll(/\blote:\s*([a-z0-9]+)/gi)).map((a) => a[1]);
+  return Array.from(new Set(achadas));
 }
 
 export function lerNota(xml: string): NotaLida | null {
@@ -28,12 +35,13 @@ export function lerNota(xml: string): NotaLida | null {
       const descricao = texto(d, 'xProd');
       const detalhe = [
         texto(d, 'infAdProd'),
-        ...Array.from(d.getElementsByTagName('nLote')).map((n) => n.textContent ?? ''),
-      ];
+        ...Array.from(d.getElementsByTagName('nLote')).map((n) => `Lote: ${n.textContent ?? ''}`),
+      ].join(' ');
       return {
         numero: d.getAttribute('nItem') ?? '',
         descricao,
-        texto: [descricao, ...detalhe].join(' '),
+        texto: `${descricao} ${detalhe}`,
+        series: seriesDoItem(detalhe),
       };
     }),
     complemento: texto(inf, 'infCpl'),

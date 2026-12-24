@@ -56,6 +56,7 @@ export default function FormularioDeSerie({
 
   const [modelos, setModelos] = useState<string[]>([]);
   const [nota, setNota] = useState<NotaLida | null>(null);
+  const [item, setItem] = useState(-1);
   const [avisoDaNota, setAvisoDaNota] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
@@ -90,26 +91,33 @@ export default function FormularioDeSerie({
     setNf(lida.numero);
     setChave(lida.chave);
     setAvisoDaNota('');
-    if (lida.itens.length === 1) escolherItem(lida, 0);
+    // Óleo, peça e acessório não têm modelo do catálogo: sobra a máquina
+    const maquinas = lida.itens.flatMap((i, n) => (acharModelo(i.descricao, modelos) ? [n] : []));
+    const unico = lida.itens.length === 1 ? 0 : maquinas.length === 1 ? maquinas[0] : -1;
+    setItem(unico);
+    if (unico >= 0) escolherItem(lida, unico);
   }
 
-  // Só preenche o que está escrito na nota. A série precisa aparecer inteira nela.
+  // Só preenche o que está escrito na nota, mesmo que seja diferente da plaqueta
   function escolherItem(lida: NotaLida, indice: number) {
-    const item = lida.itens[indice];
-    const achado = acharModelo(item.descricao, modelos);
-    const noItem = temSerie(item.texto, serie);
-    const naNota = noItem || (lida.itens.length === 1 && temSerie(lida.complemento, serie));
+    const escolhido = lida.itens[indice];
+    const achado = acharModelo(escolhido.descricao, modelos);
+    const naNota =
+      temSerie(escolhido.texto, serie) ||
+      (lida.itens.length === 1 && temSerie(lida.complemento, serie));
+    const { series } = escolhido;
+    setItem(indice);
     setFonte('nota_fiscal');
     setModeloFonte(achado ?? '');
-    setSerieFonte(naNota ? serie.trim() : '');
+    setSerieFonte(naNota ? serie.trim() : series.length === 1 ? series[0] : '');
     setAvisoDaNota(
       [
         achado ? `Modelo na nota: ${achado}.` : 'Não reconheci o modelo neste item. Digite abaixo.',
         naNota
           ? 'A série da plaqueta aparece na nota.'
-          : serie.trim()
-            ? 'A série da plaqueta não aparece neste item. Confira na nota ou use outra fonte.'
-            : 'Digite a série da plaqueta e escolha o item de novo para procurar na nota.',
+          : series.length
+            ? `Série (lote) na nota: ${series.join(', ')}. Compare com a plaqueta.`
+            : 'Não achei a série neste item. Confira na nota ou use outra fonte.',
       ].join(' ')
     );
   }
@@ -165,6 +173,7 @@ export default function FormularioDeSerie({
     setSerieFonte('');
     setModeloFonte('');
     setObservacao('');
+    setItem(-1);
     setAvisoDaNota('');
   }
 
@@ -329,8 +338,7 @@ export default function FormularioDeSerie({
           <label className={rotulo}>
             Qual item da nota é esta máquina?
             <select
-              defaultValue=""
-              key={`${nota.chave}-${serie}`}
+              value={item < 0 ? '' : item}
               onChange={(e) => escolherItem(nota, Number(e.target.value))}
               className={CAMPO}
             >
