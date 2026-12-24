@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import CampoQuantidade from '@/components/CampoQuantidade';
 import Logo from '@/components/Logo';
 import SalvarOrcamento from '@/components/SalvarOrcamento';
+import { precoDoCadastro } from '@/lib/orcamento';
 import { linkDoCatalogo, nomeDaMarca, nomeDoTipo } from '@/lib/catalogo';
 import { useLoja } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
@@ -256,7 +257,8 @@ function EquipamentoConteudo() {
       }
       return [...prev, { peca, quantidade: 1, numero: numeroPorPeca[peca.id] }];
     });
-    mostrarAviso(`Incluído: ${peca.codigo_fabricante} - ${peca.nome}`);
+    const destino = precoDoCadastro(peca) || vindoDaOs ? 'Incluído' : 'Na solicitação de preço';
+    mostrarAviso(`${destino}: ${peca.codigo_fabricante} - ${peca.nome}`);
   }
 
   function alterarQuantidade(pecaId: string, quantidade: number) {
@@ -310,13 +312,68 @@ function EquipamentoConteudo() {
   }
 
   const totalUnidades = itensOrcamento.reduce((acc, i) => acc + i.quantidade, 0);
-  const possuiAlgumPreco = itensOrcamento.some(
-    (i) => typeof i.peca.preco_referencia === 'number' && i.peca.preco_referencia > 0
+  const itensComPreco = itensOrcamento.filter((i) => precoDoCadastro(i.peca));
+  // Sob consulta: ficam fora da soma, na solicitação de preço
+  const itensSemPreco = itensOrcamento.filter((i) => !precoDoCadastro(i.peca));
+  const possuiAlgumPreco = itensComPreco.length > 0;
+  const valorTotalGeral = itensComPreco.reduce(
+    (acc, i) => acc + (precoDoCadastro(i.peca) ?? 0) * i.quantidade,
+    0
   );
-  const valorTotalGeral = itensOrcamento.reduce((acc, i) => {
-    const unit = i.peca.preco_referencia ?? 0;
-    return acc + unit * i.quantidade;
-  }, 0);
+
+  function cartaoDoItem({ peca, quantidade, numero }: ItemOrcamento) {
+    const unit = precoDoCadastro(peca);
+    const num = numero || peca.numero_item;
+    return (
+      <div
+        key={peca.id}
+        className="border border-slate-200 bg-white rounded-xl p-3 flex flex-col gap-2"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            {peca.imagem_url && (
+              <img
+                src={peca.imagem_url}
+                alt={peca.nome}
+                className="w-10 h-10 object-contain rounded border border-slate-200 bg-white shrink-0"
+              />
+            )}
+            <div>
+              <div className="font-mono text-xs font-semibold text-orange-700">
+                {num ? `Nº ${num} • ` : ''}
+                {peca.codigo_fabricante}
+              </div>
+              <div className="text-sm font-medium text-slate-900">{peca.nome}</div>
+            </div>
+          </div>
+          <button
+            onClick={() => removerItem(peca.id)}
+            className="text-slate-400 hover:text-red-600 p-1"
+            title="Remover item"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+          <CampoQuantidade
+            nome={peca.nome}
+            quantidade={quantidade}
+            aoMudar={(nova) => alterarQuantidade(peca.id, nova)}
+          />
+
+          <div className="text-right text-xs">
+            <div className="text-slate-500">
+              Unit: {unit ? formatarMoeda(unit) : 'Sob consulta'}
+            </div>
+            <div className="font-bold text-slate-900">
+              {unit ? formatarMoeda(unit * quantidade) : '—'}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const marca = nomeDaMarca(equipamento?.marca ?? '');
   const tipo = nomeDoTipo(equipamento?.categoria ?? '');
@@ -591,8 +648,9 @@ function EquipamentoConteudo() {
                   <tbody>
                     {pecasFiltradas.map((p) => {
                       const qtd = quantidadeNoOrcamento(p.id);
-                      const temPreco =
-                        typeof p.preco_referencia === 'number' && p.preco_referencia > 0;
+                      const preco = precoDoCadastro(p);
+                      // Na OS da oficina a peça sem preço entra na própria OS
+                      const pedirPreco = !preco && !vindoDaOs;
                       // Sem código da Infopoint o banco guarda 0, mas o estoque é desconhecido
                       const estoque = p.sku_infopoint ? (p.estoque_cache ?? null) : null;
                       const corDoEstoque =
@@ -642,7 +700,7 @@ function EquipamentoConteudo() {
                           </td>
                           <td className="py-2.5 pr-4 text-slate-800">{p.nome}</td>
                           <td className="py-2.5 pr-4 text-right text-xs font-medium text-slate-700 whitespace-nowrap">
-                            {temPreco ? formatarMoeda(p.preco_referencia!) : 'Sob consulta'}
+                            {preco ? formatarMoeda(preco) : 'Sob consulta'}
                           </td>
                           <td
                             className={`hidden sm:table-cell py-2.5 pr-4 text-right font-semibold whitespace-nowrap ${corDoEstoque}`}
@@ -662,18 +720,20 @@ function EquipamentoConteudo() {
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition ${
                                 qtd > 0
                                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                  : 'bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200'
+                                  : pedirPreco
+                                    ? 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-300'
+                                    : 'bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200'
                               }`}
                             >
                               {qtd > 0 ? (
                                 <>
                                   <Check className="w-3.5 h-3.5" />
-                                  No orçamento ({qtd})
+                                  {pedirPreco ? 'Preço a pedir' : 'No orçamento'} ({qtd})
                                 </>
                               ) : (
                                 <>
                                   <Plus className="w-3.5 h-3.5" />
-                                  Incluir
+                                  {pedirPreco ? 'Pedir preço' : 'Incluir'}
                                 </>
                               )}
                             </button>
@@ -698,6 +758,13 @@ function EquipamentoConteudo() {
               {possuiAlgumPreco && (
                 <span className="text-slate-300 ml-2">
                   • {formatarMoeda(valorTotalGeral)}
+                </span>
+              )}
+              {itensSemPreco.length > 0 && (
+                <span className="block text-xs text-amber-300">
+                  {itensSemPreco.length === 1
+                    ? '1 peça sob consulta, fora da soma'
+                    : `${itensSemPreco.length} peças sob consulta, fora da soma`}
                 </span>
               )}
             </div>
@@ -740,60 +807,20 @@ function EquipamentoConteudo() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {itensOrcamento.map(({ peca, quantidade, numero }) => {
-                    const unit = peca.preco_referencia ?? 0;
-                    const temPreco = unit > 0;
-                    const num = numero || peca.numero_item;
-                    return (
-                      <div
-                        key={peca.id}
-                        className="border border-slate-200 rounded-xl p-3 flex flex-col gap-2"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            {peca.imagem_url && (
-                              <img
-                                src={peca.imagem_url}
-                                alt={peca.nome}
-                                className="w-10 h-10 object-contain rounded border border-slate-200 bg-white shrink-0"
-                              />
-                            )}
-                            <div>
-                              <div className="font-mono text-xs font-semibold text-orange-700">
-                                {num ? `Nº ${num} • ` : ''}
-                                {peca.codigo_fabricante}
-                              </div>
-                              <div className="text-sm font-medium text-slate-900">{peca.nome}</div>
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => removerItem(peca.id)}
-                            className="text-slate-400 hover:text-red-600 p-1"
-                            title="Remover item"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                          <CampoQuantidade
-                            nome={peca.nome}
-                            quantidade={quantidade}
-                            aoMudar={(nova) => alterarQuantidade(peca.id, nova)}
-                          />
-
-                          <div className="text-right text-xs">
-                            <div className="text-slate-500">
-                              Unit: {temPreco ? formatarMoeda(unit) : 'Sob consulta'}
-                            </div>
-                            <div className="font-bold text-slate-900">
-                              {temPreco ? formatarMoeda(unit * quantidade) : '—'}
-                            </div>
-                          </div>
-                        </div>
+                  {itensComPreco.map(cartaoDoItem)}
+                  {itensSemPreco.length > 0 && (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-3">
+                      <div>
+                        <h4 className="text-sm font-bold text-slate-900">
+                          {vindoDaOs ? 'Peças sob consulta' : 'Solicitação de preço'}
+                        </h4>
+                        <p className="text-xs text-slate-700">
+                          Ficam fora da soma até o preço ser confirmado.
+                        </p>
                       </div>
-                    );
-                  })}
+                      {itensSemPreco.map(cartaoDoItem)}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -805,7 +832,14 @@ function EquipamentoConteudo() {
                   <span className="font-semibold text-slate-900">{totalUnidades} un.</span>
                 </div>
                 <div className="flex items-center justify-between text-base">
-                  <span className="font-bold text-slate-900">Total geral</span>
+                  <span className="font-bold text-slate-900">
+                    Total
+                    {itensSemPreco.length > 0 && possuiAlgumPreco && (
+                      <span className="block text-xs font-normal text-slate-600">
+                        Sem as peças sob consulta
+                      </span>
+                    )}
+                  </span>
                   <span className="font-bold text-orange-700">
                     {possuiAlgumPreco ? formatarMoeda(valorTotalGeral) : 'Sob consulta'}
                   </span>
@@ -814,6 +848,7 @@ function EquipamentoConteudo() {
                   <SalvarOrcamento
                     equipamento={`${equipamento.marca} ${equipamento.modelo}`}
                     itens={itensOrcamento}
+                    soPedirPreco={!possuiAlgumPreco}
                   />
                 )}
                 <LevarParaOficina
