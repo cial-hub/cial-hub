@@ -364,11 +364,11 @@ function EquipamentoConteudo() {
 
       <section className="max-w-6xl mx-auto px-4 py-6">
         <Link
-          href="/"
+          href={equipamento ? linkDoCatalogo('/', marca, tipo) : '/'}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-orange-600 mb-5"
         >
           <ArrowLeft className="w-4 h-4" />
-          Voltar para o catálogo
+          {equipamento ? `Voltar para ${tipo}` : 'Voltar para o catálogo'}
         </Link>
 
         {carregando ? (

@@ -1,16 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ChevronRight, LayoutGrid, Search, Wrench } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Search, Wrench } from 'lucide-react';
 import {
   Grupo,
   Maquina,
   agruparPorMarca,
   agruparPorTipo,
   buscarMaquinas,
-  ehMarcaPrincipal,
   fotoDoTipo,
   linkDoCatalogo,
   logoDaMarca,
@@ -24,6 +23,8 @@ interface Props {
   destino: string;
   chamada: string;
 }
+
+const GRADE = 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2';
 
 function quantas(n: number) {
   return n === 1 ? '1 máquina' : `${n} máquinas`;
@@ -43,14 +44,9 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
     : marcas.find((m) => m.chave === parametros.get('marca')) ?? marcas[0];
   const daMarca = marca?.maquinas ?? maquinas;
   const tipos = agruparPorTipo(daMarca);
+  // Os tipos são pastas: os modelos só aparecem depois de abrir uma
   const tipo = buscando ? undefined : tipos.find((t) => t.chave === parametros.get('tipo'));
-
-  // Fora da marca principal, os tipos são pastas: os modelos só aparecem depois de abrir uma
-  const emPastas = marca !== undefined && !ehMarcaPrincipal(marca);
-
-  const visiveis = buscando
-    ? buscarMaquinas(maquinas, busca)
-    : tipo?.maquinas ?? (emPastas ? [] : daMarca);
+  const encontradas = buscando ? buscarMaquinas(maquinas, busca) : [];
 
   function opcao(
     texto: string,
@@ -85,45 +81,48 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
     );
   }
 
-  const tiposComFoto = tipos.some((t) => fotoDoTipo(t));
-
-  function opcaoDeTipo(t?: Grupo) {
-    const nome = t?.nome ?? 'Todos';
-    const total = t?.maquinas.length ?? daMarca.length;
-    const ativa = t === tipo;
-    const href = linkDoCatalogo(pagina, marca?.chave, t?.chave);
-    // Sem nenhuma foto cadastrada, os botões ficam baixos, só com o nome
-    if (!tiposComFoto) return opcao(nome, total, ativa, href, 'h-full px-3 py-3');
-    const foto = t && fotoDoTipo(t);
-    const Icone = t ? Wrench : LayoutGrid;
+  // O mesmo quadrado serve para a pasta e para a máquina dentro dela
+  function quadrado(href: string, nome: string, foto?: string | null, rodape?: ReactNode) {
     return (
       <li key={href}>
         <Link
           href={href}
-          scroll={false}
-          onClick={() => setBusca('')}
-          aria-current={ativa ? 'true' : undefined}
-          className={`h-full flex flex-col rounded-lg border bg-white p-3 font-semibold text-slate-800 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 ${
-            ativa
-              ? 'border-slate-900 ring-2 ring-slate-900'
-              : 'border-slate-300 hover:border-orange-500 hover:text-orange-700'
-          }`}
+          className="h-full flex flex-col rounded-lg border border-slate-300 bg-white p-3 font-semibold text-slate-800 transition hover:border-orange-500 hover:text-orange-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2"
         >
           <span className="h-28 sm:h-36 flex items-center justify-center">
             {foto ? (
               <img src={foto} alt="" className="max-h-full max-w-full object-contain" />
             ) : (
-              <Icone className="w-10 h-10 text-slate-300" />
+              <span className="flex flex-col items-center gap-2 text-sm font-normal text-slate-500">
+                <Wrench className="w-10 h-10 text-slate-300" />
+                Sem foto
+              </span>
             )}
           </span>
           <span className="mt-3 flex items-center justify-between gap-2">
             {nome}
-            <span className="text-sm font-normal text-slate-500">{total}</span>
+            {rodape}
           </span>
         </Link>
       </li>
     );
   }
+
+  const pasta = (t: Grupo) =>
+    quadrado(
+      linkDoCatalogo(pagina, marca?.chave, t.chave),
+      t.nome,
+      fotoDoTipo(t),
+      <span className="text-sm font-normal text-slate-500">{t.maquinas.length}</span>
+    );
+
+  const maquinaDaPasta = (m: Maquina) =>
+    quadrado(
+      `${destino}?id=${m.id}`,
+      m.modelo,
+      m.foto_capa_url,
+      <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+    );
 
   return (
     <>
@@ -156,27 +155,41 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
       </nav>
 
       {/* Na busca, o resultado vem logo abaixo, de todas as marcas */}
-      {!buscando && (
+      {!buscando && !tipo && (
         <nav aria-label="Tipos de equipamento" className="mt-6">
           <h2 className="text-lg font-bold mb-2">Equipamento</h2>
-          <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-            {!emPastas && opcaoDeTipo()}
-            {tipos.map((t) => opcaoDeTipo(t))}
-          </ul>
+          <ul className={GRADE}>{tipos.map(pasta)}</ul>
         </nav>
+      )}
+
+      {tipo && (
+        <section aria-label={tipo.nome} className="mt-6">
+          <Link
+            href={linkDoCatalogo(pagina, marca?.chave)}
+            className="inline-flex items-center gap-1.5 py-1 text-sm font-medium text-slate-600 hover:text-orange-600"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Voltar para os equipamentos
+          </Link>
+          <h2 className="text-2xl font-bold mt-1">{tipo.nome}</h2>
+          <p className="text-sm text-slate-600 mb-3">
+            {quantas(tipo.maquinas.length)}. Clique no modelo para abrir.
+          </p>
+          <ul className={GRADE}>{tipo.maquinas.map(maquinaDaPasta)}</ul>
+        </section>
       )}
 
       <div aria-live="polite" className="mt-8">
         {buscando && (
           <p className="text-sm text-slate-600">
-            {visiveis.length === 0
+            {encontradas.length === 0
               ? `Nenhuma máquina encontrada para “${busca.trim()}”. Confira o modelo ou escolha a marca acima.`
-              : `${quantas(visiveis.length)} para “${busca.trim()}”`}
+              : `${quantas(encontradas.length)} para “${busca.trim()}”`}
           </p>
         )}
       </div>
 
-      {agruparPorMarca(visiveis).map((m) => (
+      {agruparPorMarca(encontradas).map((m) => (
         <section key={m.chave} aria-label={m.nome} className="mb-10">
           <h2 className="text-2xl font-bold border-b-2 border-orange-600 pb-2">{m.nome}</h2>
           {agruparPorTipo(m.maquinas).map((t) => (
