@@ -62,6 +62,43 @@ export function listaDeCompra(itens: ItemPedido[]): Compra[] {
   return Array.from(compras.values()).sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR'));
 }
 
+// Todo código da STIHL no catálogo é assim: 1148 030 2010, Z000 001 K106. Nenhum da Branco é.
+const CODIGO_STIHL = /^[A-Z0-9]{4} \d{3} [A-Z0-9]{4}$/;
+
+// O que falta pedir, de pedido_da_fabrica(): só administrador e gerente recebem
+export interface ItemDaFabrica {
+  item_id: string;
+  codigo: string;
+  quantidade: number;
+  a_conferir: boolean;
+  finalidade: Finalidade;
+}
+
+export interface LinhaDaFabrica {
+  codigo: string;
+  stihl: boolean;
+  quantidade: number;
+  alvos: { id: string; quantidade: number }[];
+}
+
+// Uma linha por código original, somando as lojas
+export function linhasDaFabrica(itens: ItemDaFabrica[]): LinhaDaFabrica[] {
+  const linhas = new Map<string, LinhaDaFabrica>();
+  for (const { item_id, codigo, quantidade } of itens) {
+    const stihl = CODIGO_STIHL.test(codigo);
+    const linha = linhas.get(codigo) ?? { codigo, stihl, quantidade: 0, alvos: [] };
+    linha.quantidade += quantidade;
+    linha.alvos.push({ id: item_id, quantidade });
+    linhas.set(codigo, linha);
+  }
+  return Array.from(linhas.values()).sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR'));
+}
+
+// Formato provisório: falta um arquivo de exemplo aceito pela STIHL. Para ajustar, mude só aqui.
+export function textoDaFabrica(linhas: LinhaDaFabrica[]) {
+  return linhas.map((l) => `${l.codigo};${l.quantidade}\r\n`).join('');
+}
+
 export function situacaoParaFilial(i: ItemPedido) {
   const partes = [];
   if (i.separada > 0) partes.push(`${i.separada} separada(s) na Matriz`);
