@@ -21,7 +21,6 @@ import {
   X,
   Check,
   MapPin,
-  Image as ImageIcon,
 } from 'lucide-react';
 
 interface Equipamento {
@@ -562,7 +561,6 @@ function EquipamentoConteudo() {
                 <table className="w-full text-sm text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500">
-                      <th className="py-2 pr-3 font-semibold whitespace-nowrap">Foto</th>
                       <th className="py-2 pr-3 font-semibold whitespace-nowrap text-center">
                         Nº Peça
                       </th>
@@ -606,19 +604,6 @@ function EquipamentoConteudo() {
                       const numPeca = numeroPorPeca[p.id] || p.numero_item || '—';
                       return (
                         <tr key={p.id} className="border-b border-slate-100 hover:bg-slate-50">
-                          <td className="py-2 pr-3 whitespace-nowrap">
-                            {p.imagem_url ? (
-                              <img
-                                src={p.imagem_url}
-                                alt={p.nome}
-                                className="w-10 h-10 object-contain rounded border border-slate-200 bg-white"
-                              />
-                            ) : (
-                              <div className="w-10 h-10 rounded border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300">
-                                <ImageIcon className="w-4 h-4" />
-                              </div>
-                            )}
-                          </td>
                           <td className="py-2 pr-3 text-center whitespace-nowrap">
                             <span className="inline-flex items-center justify-center min-w-[28px] h-6 px-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold">
                               {numPeca}
