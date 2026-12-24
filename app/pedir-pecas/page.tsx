@@ -107,7 +107,7 @@ function PorCodigo({ mudar }: { mudar: Mudar }) {
         codigo: null,
         fabricante: null,
         endereco: null,
-        semSaldo: false,
+        estoque: null,
         digitada: true,
         equipamentoId: null,
         maquina: null,

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Plus } from 'lucide-react';
 import CampoQuantidade from '@/components/CampoQuantidade';
+import ConferirPeca from '@/components/pedidos/ConferirPeca';
 import { supabase } from '@/lib/supabase';
 
 // Usa o catálogo aberto (pedido_maquina): sem preço, estoque nem código do fabricante.
@@ -42,7 +43,8 @@ export interface Escolha {
   // Só para quem entrou com a senha da loja
   fabricante: string | null;
   endereco: string | null;
-  semSaldo: boolean;
+  // Nulo quando a Infopoint não informa, que é diferente de zero
+  estoque: number | null;
   quantidade: number;
   digitada: boolean;
   equipamentoId: string | null;
@@ -62,7 +64,31 @@ interface Conferencia {
 
 export type Mudar = (peca: Omit<Escolha, 'quantidade'>, quantidade: number) => void;
 
-// Códigos e endereço, para conferir a peça antes de pedir
+function EstoqueEEndereco({ peca }: { peca: Omit<Escolha, 'quantidade'> }) {
+  if (!peca.codigo)
+    return (
+      <span className="block text-xs text-slate-500">
+        Sem código na Infopoint: estoque e endereço não informados
+      </span>
+    );
+  const estoque = peca.estoque ?? null;
+  return (
+    <>
+      <span className="block text-xs text-slate-700">
+        Estoque em {LOJA_DO_ESTOQUE}:{' '}
+        <strong className={estoque ? 'text-emerald-700' : 'text-red-700'}>
+          {estoque === null ? 'não informado' : `${estoque} un.`}
+        </strong>
+      </span>
+      <span className="block text-xs text-slate-700">
+        Endereço: {peca.endereco ? <strong>{peca.endereco}</strong> : 'não cadastrado na Infopoint'}
+      </span>
+    </>
+  );
+}
+
+// Para conferir a peça antes de pedir. Só quem entrou com a senha tem o código do fabricante,
+// e só para essa pessoa aparecem estoque e endereço.
 export function DadosDaPeca({ peca }: { peca: Omit<Escolha, 'quantidade'> }) {
   return (
     <>
@@ -76,13 +102,7 @@ export function DadosDaPeca({ peca }: { peca: Omit<Escolha, 'quantidade'> }) {
           {peca.fabricante ? 'Infopoint' : 'Cód.'} {peca.codigo}
         </span>
       )}
-      {peca.endereco && (
-        <span className="block text-xs text-slate-700">
-          Endereço em {LOJA_DO_ESTOQUE}: {peca.endereco}
-          {/* O saldo do sistema falha, então o endereço continua útil para conferir */}
-          {peca.semSaldo && <span className="text-amber-800"> (saldo zero no sistema)</span>}
-        </span>
-      )}
+      {peca.fabricante && <EstoqueEEndereco peca={peca} />}
     </>
   );
 }
@@ -91,10 +111,12 @@ export function Contador({
   peca,
   quantidade,
   mudar,
+  aoIncluir,
 }: {
   peca: Omit<Escolha, 'quantidade'>;
   quantidade: number;
   mudar: Mudar;
+  aoIncluir?: () => void;
 }) {
   if (quantidade > 0)
     return (
@@ -107,7 +129,7 @@ export function Contador({
   return (
     <button
       type="button"
-      onClick={() => mudar(peca, 1)}
+      onClick={aoIncluir ?? (() => mudar(peca, 1))}
       aria-label={`Incluir ${peca.nome}`}
       className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-semibold bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100"
     >
@@ -135,6 +157,8 @@ export default function PecasDaMaquina({
   );
   const [situacao, setSituacao] = useState<'carregando' | 'pronto' | 'erro'>('carregando');
   const [vistaId, setVistaId] = useState('');
+  // Peça aberta na janela de conferir
+  const [aberta, setAberta] = useState<string | null>(null);
   const [conferencia, setConferencia] = useState<Conferencia[]>([]);
 
   useEffect(() => {
@@ -187,7 +211,7 @@ export default function PecasDaMaquina({
             codigo: peca.codigo,
             fabricante: dados?.codigo_fabricante ?? null,
             endereco: dados?.endereco_estoque ?? null,
-            semSaldo: !dados?.estoque_cache,
+            estoque: dados?.estoque_cache ?? null,
             digitada: false,
             equipamentoId: id,
             maquina: maquina.nome,
@@ -208,6 +232,8 @@ export default function PecasDaMaquina({
       </p>
     );
   if (!maquina) return <p className="text-slate-600 text-center py-12">Máquina não encontrada.</p>;
+
+  const pecaAberta = linhas.find((l) => l.chave === aberta);
 
   return (
     <>
@@ -248,7 +274,7 @@ export default function PecasDaMaquina({
                   <button
                     key={ponto.id}
                     type="button"
-                    onClick={() => mudar(linha, Math.max(1, quantidade))}
+                    onClick={() => setAberta(linha.chave)}
                     style={{ left: `${ponto.x}%`, top: `${ponto.y}%` }}
                     title={linha.nome}
                     aria-label={`Nº ${ponto.numero}: incluir ${linha.nome}`}
@@ -275,11 +301,25 @@ export default function PecasDaMaquina({
                   {linha.nome}
                   <DadosDaPeca peca={linha} />
                 </span>
-                <Contador peca={linha} quantidade={quantidadeDe(linha.chave)} mudar={mudar} />
+                <Contador
+                  peca={linha}
+                  quantidade={quantidadeDe(linha.chave)}
+                  mudar={mudar}
+                  aoIncluir={() => setAberta(linha.chave)}
+                />
               </li>
             ))}
           </ul>
         </>
+      )}
+      {pecaAberta && (
+        <ConferirPeca
+          key={pecaAberta.chave}
+          peca={pecaAberta}
+          noPedido={quantidadeDe(pecaAberta.chave)}
+          aoConfirmar={(quantidade) => mudar(pecaAberta, quantidade)}
+          aoFechar={() => setAberta(null)}
+        />
       )}
     </>
   );
