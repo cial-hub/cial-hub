@@ -13,6 +13,9 @@ export const LOJAS = [
 // Senha única da primeira fase. Continua valendo até todas as lojas terem a sua.
 export const EQUIPE = { nome: 'Senha antiga da equipe', usuario: 'catalogo@cial-hub.vercel.app' };
 
+// Não entra no catálogo: só libera o arquivo do pedido para a fábrica, em /pedidos-de-pecas
+export const GERENTE = { nome: 'Gerente', usuario: 'gerente@cial-hub.vercel.app' };
+
 export const LojaContext = createContext<string | null>(null);
 
 // Loja de quem entrou, ou null para quem ainda usa a senha antiga da equipe

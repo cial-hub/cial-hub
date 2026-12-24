@@ -322,7 +322,8 @@ export default function PedidosDasFiliaisPage() {
               ))}
             </Secao>
             <ArquivoDaFabrica
-              itens={vistos}
+              itens={itens}
+              finalidade={filtro}
               ocupado={ocupado}
               aoPedir={(alvos) => resolver('comprar', alvos)}
             />

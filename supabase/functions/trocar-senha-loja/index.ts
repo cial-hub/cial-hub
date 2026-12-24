@@ -1,4 +1,4 @@
-// Define a senha de uma loja; na primeira vez, cria o acesso dela.
+// Define a senha de uma loja ou do gerente; na primeira vez, cria o acesso dela.
 // Só atende quem está na tabela administradores.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -8,6 +8,7 @@ const USUARIOS: Record<string, string> = {
   "Planaltina": "planaltina@cial-hub.vercel.app",
   "Núcleo Bandeirante": "nucleo-bandeirante@cial-hub.vercel.app",
   "Distribuidora": "distribuidora@cial-hub.vercel.app",
+  "Gerente": "gerente@cial-hub.vercel.app",
 };
 const MINIMO = 12;
 
@@ -54,12 +55,17 @@ Deno.serve(async (req) => {
   }
   id = gravado.user!.id;
 
-  // Libera a loja só depois de a senha ser a da administração
+  // O gerente não entra no catálogo: só libera o pedido para a fábrica
+  const gerente = loja === "Gerente";
+  const tabela = gerente ? "gerentes" : "acesso_catalogo";
+
+  // Libera só depois de a senha ser a da administração
   const { data: liberada, error: erroLeitura } = await db
-    .from("acesso_catalogo").select("user_id").eq("user_id", id).maybeSingle();
+    .from(tabela).select("user_id").eq("user_id", id).maybeSingle();
   if (erroLeitura) return responder(500, "erro");
   if (!liberada) {
-    const { error: erroLiberar } = await db.from("acesso_catalogo").insert({ user_id: id, loja });
+    const { error: erroLiberar } = await db.from(tabela)
+      .insert(gerente ? { user_id: id } : { user_id: id, loja });
     if (erroLiberar) return responder(500, "erro");
   }
   return responder(200, "ok");

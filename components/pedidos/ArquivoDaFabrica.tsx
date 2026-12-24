@@ -1,32 +1,155 @@
 'use client';
 
-import { useState } from 'react';
-import { Check, Download } from 'lucide-react';
-import { ItemPedido, linhasDaFabrica, textoDaFabrica } from '@/lib/pedidosInternos';
+import { FormEvent, useEffect, useState } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { Check, Download, Lock } from 'lucide-react';
+import { GERENTE } from '@/lib/lojas';
+import {
+  Finalidade,
+  ItemDaFabrica,
+  ItemPedido,
+  linhasDaFabrica,
+  textoDaFabrica,
+} from '@/lib/pedidosInternos';
+import { clienteTemporario } from '@/lib/supabase';
 
 const FABRICAS = [
   { nome: 'STIHL', arquivo: 'pedido-stihl', stihl: true },
   { nome: 'Outras marcas', arquivo: 'pedido-outras-marcas', stihl: false },
 ];
 
+const CAMPO =
+  'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-orange-500';
+
+// Administrador ou gerente, por cima da entrada da loja: vale só enquanto esta tela está aberta.
+// Quem barra os outros é o banco, em pedido_da_fabrica().
+function Liberar({ aoLiberar }: { aoLiberar: (acesso: SupabaseClient) => void }) {
+  const [admin, setAdmin] = useState(false);
+  const [email, setEmail] = useState('');
+  const [senha, setSenha] = useState('');
+  const [mensagem, setMensagem] = useState('');
+  const [enviando, setEnviando] = useState(false);
+
+  async function entrar(e: FormEvent) {
+    e.preventDefault();
+    if (enviando) return;
+    setEnviando(true);
+    setMensagem('');
+    const acesso = clienteTemporario('cial-fabrica');
+    const { error } = await acesso.auth.signInWithPassword({
+      email: admin ? email.trim() : GERENTE.usuario,
+      password: senha,
+    });
+    const permissao = error ? null : await acesso.rpc('pode_pedir_para_fabrica');
+    setEnviando(false);
+    if (permissao?.data === true) return aoLiberar(acesso);
+    if (error?.code === 'invalid_credentials')
+      setMensagem(admin ? 'E-mail ou senha incorretos.' : 'Senha do gerente incorreta.');
+    else if (error?.status === 429)
+      setMensagem('Muitas tentativas. Aguarde alguns minutos e tente de novo.');
+    else if (permissao?.data === false)
+      setMensagem('Só administrador e gerente podem gerar o arquivo.');
+    else setMensagem('Não foi possível entrar agora. Confira a internet e tente de novo.');
+  }
+
+  return (
+    <form onSubmit={entrar} className="mt-3 max-w-sm space-y-3 text-sm font-medium text-slate-700">
+      <label className="block">
+        Quem libera
+        <select
+          value={admin ? 'admin' : 'gerente'}
+          onChange={(e) => setAdmin(e.target.value === 'admin')}
+          className={CAMPO}
+        >
+          <option value="gerente">Gerente</option>
+          <option value="admin">Administrador</option>
+        </select>
+      </label>
+      {admin && (
+        <label className="block">
+          E-mail de administração
+          <input
+            type="email"
+            required
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className={CAMPO}
+          />
+        </label>
+      )}
+      <label className="block">
+        Senha
+        {/* new-password: o navegador não oferece guardar no computador da loja */}
+        <input
+          type="password"
+          required
+          autoComplete="new-password"
+          value={senha}
+          onChange={(e) => setSenha(e.target.value)}
+          className={CAMPO}
+        />
+      </label>
+      {mensagem && (
+        <p role="alert" className="font-normal text-red-700">
+          {mensagem}
+        </p>
+      )}
+      <button
+        type="submit"
+        disabled={enviando}
+        className="inline-flex items-center gap-2 rounded-lg bg-orange-600 px-3 py-2 font-semibold text-white hover:bg-orange-700 disabled:opacity-60"
+      >
+        <Lock className="h-4 w-4" />
+        {enviando ? 'Conferindo...' : 'Liberar arquivo'}
+      </button>
+    </form>
+  );
+}
+
 // O pedido para a fábrica em .txt, com o código original, para não digitar de novo
 export default function ArquivoDaFabrica({
   itens,
+  finalidade,
   ocupado,
   aoPedir,
 }: {
+  // Só para saber quando o painel mudou e buscar de novo
   itens: ItemPedido[];
+  finalidade: Finalidade | '';
   ocupado: boolean;
   aoPedir: (alvos: { id: string; quantidade: number }[]) => void;
 }) {
+  const [acesso, setAcesso] = useState<SupabaseClient | null>(null);
+  const [recebidos, setRecebidos] = useState<ItemDaFabrica[] | null>(null);
+  const [erro, setErro] = useState(false);
   const [comConferir, setComConferir] = useState(false);
   // O que foi no último arquivo de cada fábrica: só isso pode ser marcado como pedido
   const [baixados, setBaixados] = useState<Record<string, string>>({});
-  const linhas = linhasDaFabrica(itens, comConferir);
-  const tudo = textoDaFabrica(linhasDaFabrica(itens, true));
-  const temAConferir = tudo !== textoDaFabrica(linhasDaFabrica(itens, false));
 
-  if (tudo === '') return null;
+  useEffect(() => {
+    if (!acesso) return;
+    let atual = true;
+    acesso.rpc('pedido_da_fabrica').then(({ data, error }) => {
+      if (!atual) return;
+      setErro(error !== null);
+      setRecebidos(error ? null : data);
+    });
+    return () => {
+      atual = false;
+    };
+  }, [acesso, itens]);
+
+  function fechar() {
+    acesso?.auth.signOut({ scope: 'local' });
+    setAcesso(null);
+    setRecebidos(null);
+    setErro(false);
+    setBaixados({});
+  }
+
+  const vistos = (recebidos ?? []).filter((i) => !finalidade || i.finalidade === finalidade);
+  const linhas = linhasDaFabrica(vistos.filter((i) => comConferir || !i.a_conferir));
 
   function baixar(arquivo: string, texto: string) {
     const endereco = URL.createObjectURL(new Blob([texto], { type: 'text/plain' }));
@@ -44,7 +167,21 @@ export default function ArquivoDaFabrica({
       <p className="text-sm text-slate-600">
         Código original e quantidade, somando os pedidos de todas as lojas.
       </p>
-      {temAConferir && (
+      {!acesso && (
+        <>
+          <p className="text-sm text-slate-600">Só administrador e gerente podem gerar.</p>
+          <Liberar aoLiberar={setAcesso} />
+        </>
+      )}
+      {erro && (
+        <p role="alert" className="mt-3 text-sm text-red-700">
+          Não foi possível buscar o pedido. Feche o arquivo e libere de novo.
+        </p>
+      )}
+      {recebidos && linhas.length === 0 && (
+        <p className="mt-3 text-sm text-slate-600">Nada para pedir agora.</p>
+      )}
+      {vistos.some((i) => i.a_conferir) && (
         <label className="mt-3 flex items-start gap-2 text-sm">
           <input
             type="checkbox"
@@ -98,6 +235,15 @@ export default function ArquivoDaFabrica({
           );
         })}
       </div>
+      {acesso && (
+        <button
+          type="button"
+          onClick={fechar}
+          className="mt-3 text-sm font-medium text-slate-600 underline hover:text-orange-700"
+        >
+          Fechar o arquivo
+        </button>
+      )}
     </section>
   );
 }

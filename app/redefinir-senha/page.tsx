@@ -2,9 +2,9 @@
 
 import { FormEvent, useState } from 'react';
 import Link from 'next/link';
-import { createClient } from '@supabase/supabase-js';
 import { KeyRound } from 'lucide-react';
-import { LOJAS } from '@/lib/lojas';
+import { GERENTE, LOJAS } from '@/lib/lojas';
+import { clienteTemporario } from '@/lib/supabase';
 
 const MINIMO = 12;
 const CAMPO =
@@ -24,10 +24,7 @@ async function trocarSenha(
 ): Promise<string> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
   const chave = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-  // Cliente à parte, sem guardar nada: não mexe na entrada da loja neste aparelho
-  const temporario = createClient(url, chave, {
-    auth: { persistSession: false, autoRefreshToken: false, storageKey: 'cial-redefinir' },
-  });
+  const temporario = clienteTemporario('cial-redefinir');
   const { data, error } = await temporario.auth.signInWithPassword({
     email: email.trim(),
     password: senhaAdmin,
@@ -49,7 +46,9 @@ async function trocarSenha(
     });
     if (resposta.ok) return '';
     const { resultado } = await resposta.json().catch(() => ({ resultado: '' }));
-    return MENSAGENS[resultado] ?? 'Não foi possível trocar agora. Tente de novo em alguns minutos.';
+    return (
+      MENSAGENS[resultado] ?? 'Não foi possível trocar agora. Tente de novo em alguns minutos.'
+    );
   } catch {
     return 'Não foi possível trocar agora. Confira a internet e tente de novo.';
   } finally {
@@ -85,15 +84,16 @@ export default function RedefinirSenha() {
       <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="bg-orange-600 text-white px-6 py-5 flex items-center gap-3">
           <KeyRound className="w-7 h-7 shrink-0" />
-          <h1 className="text-lg font-bold tracking-tight">Redefinir senha da loja</h1>
+          <h1 className="text-lg font-bold tracking-tight">Redefinir senha</h1>
         </div>
 
         <div className="p-6">
           {pronto ? (
             <div className="space-y-4">
               <p role="status" className="text-slate-700">
-                Senha da loja {loja} gravada. Avise a loja: quem já estava usando vai precisar
-                entrar de novo com a senha nova.
+                {loja === GERENTE.nome
+                  ? 'Senha do gerente gravada. Ela só libera o arquivo do pedido para a fábrica.'
+                  : `Senha da loja ${loja} gravada. Avise a loja: quem já estava usando vai precisar entrar de novo com a senha nova.`}
               </p>
               <button
                 type="button"
@@ -105,7 +105,7 @@ export default function RedefinirSenha() {
                 }}
                 className="w-full border border-slate-300 hover:border-orange-400 text-slate-700 font-semibold px-4 py-2.5 rounded-lg transition"
               >
-                Definir a senha de outra loja
+                Definir outra senha
               </button>
               <Link
                 href="/"
@@ -143,21 +143,21 @@ export default function RedefinirSenha() {
                 />
               </label>
               <label className="block text-sm font-medium text-slate-700">
-                Loja
+                Loja ou gerente
                 <select
                   required
                   value={loja}
                   onChange={(e) => setLoja(e.target.value)}
                   className={`${CAMPO} bg-white`}
                 >
-                  <option value="">Escolha a loja</option>
-                  {LOJAS.map((l) => (
+                  <option value="">Escolha</option>
+                  {[...LOJAS, GERENTE].map((l) => (
                     <option key={l.nome}>{l.nome}</option>
                   ))}
                 </select>
               </label>
               <label className="block text-sm font-medium text-slate-700">
-                Nova senha da loja
+                Nova senha
                 <input
                   type="password"
                   required
@@ -188,7 +188,7 @@ export default function RedefinirSenha() {
                 disabled={enviando}
                 className="w-full bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white font-semibold px-4 py-2.5 rounded-lg transition"
               >
-                {enviando ? 'Gravando...' : 'Gravar senha da loja'}
+                {enviando ? 'Gravando...' : 'Gravar senha'}
               </button>
               <Link
                 href="/"
