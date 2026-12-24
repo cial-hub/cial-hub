@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Plus } from 'lucide-react';
 import CampoQuantidade from '@/components/CampoQuantidade';
+import ConferirPeca from '@/components/pedidos/ConferirPeca';
 import { supabase } from '@/lib/supabase';
 
 // Usa o catálogo aberto (pedido_maquina): sem preço, estoque nem código do fabricante.
@@ -110,10 +111,12 @@ export function Contador({
   peca,
   quantidade,
   mudar,
+  aoIncluir,
 }: {
   peca: Omit<Escolha, 'quantidade'>;
   quantidade: number;
   mudar: Mudar;
+  aoIncluir?: () => void;
 }) {
   if (quantidade > 0)
     return (
@@ -126,7 +129,7 @@ export function Contador({
   return (
     <button
       type="button"
-      onClick={() => mudar(peca, 1)}
+      onClick={aoIncluir ?? (() => mudar(peca, 1))}
       aria-label={`Incluir ${peca.nome}`}
       className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-semibold bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100"
     >
@@ -154,6 +157,8 @@ export default function PecasDaMaquina({
   );
   const [situacao, setSituacao] = useState<'carregando' | 'pronto' | 'erro'>('carregando');
   const [vistaId, setVistaId] = useState('');
+  // Peça aberta na janela de conferir
+  const [aberta, setAberta] = useState<string | null>(null);
   const [conferencia, setConferencia] = useState<Conferencia[]>([]);
 
   useEffect(() => {
@@ -228,6 +233,8 @@ export default function PecasDaMaquina({
     );
   if (!maquina) return <p className="text-slate-600 text-center py-12">Máquina não encontrada.</p>;
 
+  const pecaAberta = linhas.find((l) => l.chave === aberta);
+
   return (
     <>
       <Link
@@ -267,7 +274,7 @@ export default function PecasDaMaquina({
                   <button
                     key={ponto.id}
                     type="button"
-                    onClick={() => mudar(linha, Math.max(1, quantidade))}
+                    onClick={() => setAberta(linha.chave)}
                     style={{ left: `${ponto.x}%`, top: `${ponto.y}%` }}
                     title={linha.nome}
                     aria-label={`Nº ${ponto.numero}: incluir ${linha.nome}`}
@@ -294,11 +301,25 @@ export default function PecasDaMaquina({
                   {linha.nome}
                   <DadosDaPeca peca={linha} />
                 </span>
-                <Contador peca={linha} quantidade={quantidadeDe(linha.chave)} mudar={mudar} />
+                <Contador
+                  peca={linha}
+                  quantidade={quantidadeDe(linha.chave)}
+                  mudar={mudar}
+                  aoIncluir={() => setAberta(linha.chave)}
+                />
               </li>
             ))}
           </ul>
         </>
+      )}
+      {pecaAberta && (
+        <ConferirPeca
+          key={pecaAberta.chave}
+          peca={pecaAberta}
+          noPedido={quantidadeDe(pecaAberta.chave)}
+          aoConfirmar={(quantidade) => mudar(pecaAberta, quantidade)}
+          aoFechar={() => setAberta(null)}
+        />
       )}
     </>
   );
