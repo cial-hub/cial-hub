@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   Phone,
+  MapPin,
   Printer,
   RotateCcw,
   Share2,
@@ -127,23 +128,31 @@ function LinhaItem({
             {item.pecas?.sku_infopoint
               ? `No sistema (matriz): ${item.pecas.estoque_cache ?? 0}`
               : 'Sem estoque no sistema para esta peça'}
-            {item.pecas?.endereco_estoque && (
-              <>
-                {' • Endereço: '}
-                <strong className="text-slate-800">{item.pecas.endereco_estoque}</strong>
-              </>
-            )}
           </div>
         </div>
-        {!bloqueado && aoRemover && (
-          <button
-            onClick={aoRemover}
-            aria-label={`Remover ${item.nome}`}
-            className="text-slate-400 hover:text-red-600 p-1"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        )}
+        <div className="flex items-start gap-3 shrink-0">
+          {/* Em destaque para achar a peça na prateleira. É o endereço da matriz na Infopoint */}
+          <div className="text-right">
+            <div className="text-xs text-slate-500">Endereço</div>
+            {item.pecas?.endereco_estoque ? (
+              <div className="flex items-center justify-end gap-1 text-xl font-bold text-orange-700 whitespace-nowrap">
+                <MapPin className="w-5 h-5 shrink-0" />
+                {item.pecas.endereco_estoque}
+              </div>
+            ) : (
+              <div className="text-sm text-slate-500">Sem endereço</div>
+            )}
+          </div>
+          {!bloqueado && aoRemover && (
+            <button
+              onClick={aoRemover}
+              aria-label={`Remover ${item.nome}`}
+              className="text-slate-400 hover:text-red-600 p-1"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="mt-3 flex flex-wrap items-end gap-3">
