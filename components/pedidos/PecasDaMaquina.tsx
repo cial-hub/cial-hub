@@ -42,7 +42,8 @@ export interface Escolha {
   // Só para quem entrou com a senha da loja
   fabricante: string | null;
   endereco: string | null;
-  semSaldo: boolean;
+  // Nulo quando a Infopoint não informa, que é diferente de zero
+  estoque: number | null;
   quantidade: number;
   digitada: boolean;
   equipamentoId: string | null;
@@ -62,7 +63,31 @@ interface Conferencia {
 
 export type Mudar = (peca: Omit<Escolha, 'quantidade'>, quantidade: number) => void;
 
-// Códigos e endereço, para conferir a peça antes de pedir
+function EstoqueEEndereco({ peca }: { peca: Omit<Escolha, 'quantidade'> }) {
+  if (!peca.codigo)
+    return (
+      <span className="block text-xs text-slate-500">
+        Sem código na Infopoint: estoque e endereço não informados
+      </span>
+    );
+  const estoque = peca.estoque ?? null;
+  return (
+    <>
+      <span className="block text-xs text-slate-700">
+        Estoque em {LOJA_DO_ESTOQUE}:{' '}
+        <strong className={estoque ? 'text-emerald-700' : 'text-red-700'}>
+          {estoque === null ? 'não informado' : `${estoque} un.`}
+        </strong>
+      </span>
+      <span className="block text-xs text-slate-700">
+        Endereço: {peca.endereco ? <strong>{peca.endereco}</strong> : 'não cadastrado na Infopoint'}
+      </span>
+    </>
+  );
+}
+
+// Para conferir a peça antes de pedir. Só quem entrou com a senha tem o código do fabricante,
+// e só para essa pessoa aparecem estoque e endereço.
 export function DadosDaPeca({ peca }: { peca: Omit<Escolha, 'quantidade'> }) {
   return (
     <>
@@ -76,13 +101,7 @@ export function DadosDaPeca({ peca }: { peca: Omit<Escolha, 'quantidade'> }) {
           {peca.fabricante ? 'Infopoint' : 'Cód.'} {peca.codigo}
         </span>
       )}
-      {peca.endereco && (
-        <span className="block text-xs text-slate-700">
-          Endereço em {LOJA_DO_ESTOQUE}: {peca.endereco}
-          {/* O saldo do sistema falha, então o endereço continua útil para conferir */}
-          {peca.semSaldo && <span className="text-amber-800"> (saldo zero no sistema)</span>}
-        </span>
-      )}
+      {peca.fabricante && <EstoqueEEndereco peca={peca} />}
     </>
   );
 }
@@ -187,7 +206,7 @@ export default function PecasDaMaquina({
             codigo: peca.codigo,
             fabricante: dados?.codigo_fabricante ?? null,
             endereco: dados?.endereco_estoque ?? null,
-            semSaldo: !dados?.estoque_cache,
+            estoque: dados?.estoque_cache ?? null,
             digitada: false,
             equipamentoId: id,
             maquina: maquina.nome,
