@@ -6,7 +6,7 @@ import CatalogoDeMaquinas from '@/components/CatalogoDeMaquinas';
 import Logo from '@/components/Logo';
 import { Maquina } from '@/lib/catalogo';
 import { supabase } from '@/lib/supabase';
-import { Wrench, Phone, Layers, ClipboardList } from 'lucide-react';
+import { Wrench, Phone, Layers, ClipboardList, Truck } from 'lucide-react';
 
 export default function Home() {
   const [equipamentos, setEquipamentos] = useState<Maquina[]>([]);
@@ -59,6 +59,13 @@ export default function Home() {
             >
               <Wrench className="w-4 h-4" />
               Oficina
+            </Link>
+            <Link
+              href="/entregas"
+              className="inline-flex items-center justify-center gap-2 bg-orange-700 hover:bg-orange-800 text-white font-semibold px-4 py-2 rounded-lg text-sm transition"
+            >
+              <Truck className="w-4 h-4" />
+              Entregas
             </Link>
             <a
               href="https://wa.me/5561996539692"
