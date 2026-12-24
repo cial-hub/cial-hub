@@ -93,10 +93,7 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
             {foto ? (
               <img src={foto} alt="" className="max-h-full max-w-full object-contain" />
             ) : (
-              <span className="flex flex-col items-center gap-2 text-sm font-normal text-slate-500">
-                <Wrench className="w-10 h-10 text-slate-300" />
-                Sem foto
-              </span>
+              <Wrench className="w-10 h-10 text-slate-300" />
             )}
           </span>
           <span className="mt-3 flex items-center justify-between gap-2">
@@ -116,13 +113,26 @@ export default function CatalogoDeMaquinas({ maquinas, pagina, destino, chamada 
       <span className="text-sm font-normal text-slate-500">{t.maquinas.length}</span>
     );
 
-  const maquinaDaPasta = (m: Maquina) =>
-    quadrado(
-      `${destino}?id=${m.id}`,
-      m.modelo,
-      m.foto_capa_url,
-      <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+  function maquinaDaPasta(m: Maquina) {
+    const href = `${destino}?id=${m.id}`;
+    const seta = <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />;
+    if (m.foto_capa_url) return quadrado(href, m.modelo, m.foto_capa_url, seta);
+    // Sem foto cadastrada, só o nome e a chamada, sem desenho no lugar
+    return (
+      <li key={href}>
+        <Link
+          href={href}
+          className="group h-full flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white p-3 transition hover:border-orange-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2"
+        >
+          <span className="min-w-0">
+            <span className="block text-xl font-bold group-hover:text-orange-700">{m.modelo}</span>
+            <span className="block mt-1 text-sm text-orange-700">{chamada}</span>
+          </span>
+          {seta}
+        </Link>
+      </li>
     );
+  }
 
   return (
     <>
