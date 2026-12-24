@@ -7,7 +7,12 @@ import { Plus, Send } from 'lucide-react';
 import CatalogoDeMaquinas from '@/components/CatalogoDeMaquinas';
 import Logo from '@/components/Logo';
 import AcompanharPedido from '@/components/pedidos/AcompanharPedido';
-import PecasDaMaquina, { Contador, Escolha, Mudar } from '@/components/pedidos/PecasDaMaquina';
+import PecasDaMaquina, {
+  Contador,
+  DadosDaPeca,
+  Escolha,
+  Mudar,
+} from '@/components/pedidos/PecasDaMaquina';
 import RecorteDoDesenho from '@/components/pedidos/RecorteDoDesenho';
 import { Maquina } from '@/lib/catalogo';
 import { LOJAS } from '@/lib/lojas';
@@ -86,6 +91,8 @@ function PorCodigo({ mudar }: { mudar: Mudar }) {
         chave: texto.toUpperCase(),
         nome: texto,
         codigo: null,
+        fabricante: null,
+        endereco: null,
         digitada: true,
         equipamentoId: null,
         maquina: null,
@@ -255,10 +262,9 @@ function PedirPecas() {
                   <span className="block text-xs text-slate-500">
                     {x.digitada
                       ? 'Digitada: a loja vai conferir'
-                      : [x.maquina, x.numero && `nº ${x.numero}`, x.codigo && `Cód. ${x.codigo}`]
-                          .filter(Boolean)
-                          .join(' • ')}
+                      : [x.maquina, x.numero && `nº ${x.numero}`].filter(Boolean).join(' • ')}
                   </span>
+                  <DadosDaPeca peca={x} />
                 </span>
                 <Contador peca={x} quantidade={x.quantidade} mudar={mudar} />
               </li>

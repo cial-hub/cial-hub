@@ -368,6 +368,11 @@ export default function PedidosDasFiliaisPage() {
                           : 'Não bateu com o cadastro: escolha a peça certa'}
                     </div>
                     {i.repetido && <Repetido />}
+                    {i.nome && (
+                      <div className="text-sm text-slate-700">
+                        Endereço: {i.endereco ?? 'sem endereço'}
+                      </div>
+                    )}
                     {/* Sem nome: o que foi digitado não bateu com nenhuma peça do cadastro */}
                     {!i.nome && <PecasParecidas itemId={i.item_id} aoLigar={carregar} />}
                   </div>
