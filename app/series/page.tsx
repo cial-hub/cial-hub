@@ -1,0 +1,57 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
+import Logo from '@/components/Logo';
+import ConsultaDeSeries from '@/components/series/ConsultaDeSeries';
+import FormularioDeSerie from '@/components/series/FormularioDeSerie';
+import Pendencias from '@/components/series/Pendencias';
+
+const ABAS = ['Registrar', 'Consultar', 'Pendências'] as const;
+
+export default function SeriesPage() {
+  const [aba, setAba] = useState<(typeof ABAS)[number]>('Registrar');
+  return (
+    <main className="min-h-screen bg-slate-50 text-slate-900 pb-16">
+      <header className="bg-orange-600 text-white shadow-sm">
+        <div className="max-w-5xl mx-auto px-4 py-5 flex items-center gap-3">
+          <Logo />
+          <div>
+            <h1 className="text-xl font-bold tracking-tight">Séries STIHL</h1>
+            <p className="text-orange-100 text-xs">Entrada, saída e transferência de máquinas</p>
+          </div>
+        </div>
+      </header>
+      <div className="max-w-5xl mx-auto px-4 py-6">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-orange-600 mb-5"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Voltar para o catálogo
+        </Link>
+        <div className="flex gap-2 mb-5">
+          {ABAS.map((a) => (
+            <button
+              key={a}
+              type="button"
+              aria-pressed={aba === a}
+              onClick={() => setAba(a)}
+              className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${
+                aba === a
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-200 hover:border-orange-300'
+              }`}
+            >
+              {a}
+            </button>
+          ))}
+        </div>
+        {aba === 'Registrar' && <FormularioDeSerie />}
+        {aba === 'Consultar' && <ConsultaDeSeries />}
+        {aba === 'Pendências' && <Pendencias />}
+      </div>
+    </main>
+  );
+}
