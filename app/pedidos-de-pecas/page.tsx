@@ -4,16 +4,22 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, PackagePlus, RefreshCw } from 'lucide-react';
 import Logo from '@/components/Logo';
+import AlterarPedido from '@/components/pedidos/AlterarPedido';
 import ArquivoDaFabrica from '@/components/pedidos/ArquivoDaFabrica';
+import HistoricoDoPedido from '@/components/pedidos/HistoricoDoPedido';
 import LancarDoWhatsApp from '@/components/pedidos/LancarDoWhatsApp';
 import PecasParecidas from '@/components/pedidos/PecasParecidas';
 import RecorteDoDesenho from '@/components/pedidos/RecorteDoDesenho';
 import { useLoja } from '@/lib/lojas';
 import {
+  agruparPorPedido,
+  Cabecalho,
   Finalidade,
   FINALIDADES,
   ItemPedido,
   listaDeCompra,
+  PedidoDaLoja,
+  podeAlterar,
   situacaoParaFilial,
 } from '@/lib/pedidosInternos';
 import { supabase } from '@/lib/supabase';
@@ -50,23 +56,25 @@ function Foto({ i }: { i: ItemPedido }) {
 }
 
 // Cor diferente para a encomenda, porque tem alguém esperando
-function Etiquetas({ i }: { i: ItemPedido }) {
+function Etiqueta({ finalidade }: { finalidade: Finalidade }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-      <span
-        className={`px-2 py-0.5 rounded-full font-semibold ${
-          i.finalidade === 'encomenda' ? 'bg-sky-100 text-sky-900' : 'bg-slate-100 text-slate-700'
-        }`}
-      >
-        {FINALIDADES[i.finalidade]}
-      </span>
-      {i.maquina && (
-        <span>
-          {i.maquina}
-          {i.numero_desenho && `, nº ${i.numero_desenho} no desenho`}
-        </span>
-      )}
-    </div>
+    <span
+      className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+        finalidade === 'encomenda' ? 'bg-sky-100 text-sky-900' : 'bg-slate-200 text-slate-700'
+      }`}
+    >
+      {FINALIDADES[finalidade]}
+    </span>
+  );
+}
+
+function NoDesenho({ i }: { i: ItemPedido }) {
+  if (!i.maquina) return null;
+  return (
+    <span className="block text-xs text-slate-600">
+      {i.maquina}
+      {i.numero_desenho && `, nº ${i.numero_desenho} no desenho`}
+    </span>
   );
 }
 
@@ -95,7 +103,7 @@ function Secao({
       {children.length === 0 ? (
         <p className="text-sm text-slate-600">{vazio}</p>
       ) : (
-        <ul className="space-y-2">{children}</ul>
+        <ul className="space-y-4">{children}</ul>
       )}
     </section>
   );
@@ -113,19 +121,24 @@ export default function PedidosDasFiliaisPage() {
   const [situacao, setSituacao] = useState<'carregando' | 'pronto' | 'erro' | 'sem-acesso'>(
     'carregando'
   );
+  const [cabecalhos, setCabecalhos] = useState<Cabecalho[]>([]);
+  const [aba, setAba] = useState<'pedidos' | 'compra'>('pedidos');
+  const [alterando, setAlterando] = useState<number | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState('');
 
   const carregar = useCallback(async () => {
     if (!supabase) return setSituacao('erro');
-    const [resposta, recebe] = await Promise.all([
+    const [resposta, recebe, lista] = await Promise.all([
       supabase.rpc('pedidos_internos_painel'),
       supabase.rpc('loja_matriz'),
+      supabase.rpc('pedidos_internos_cabecalhos'),
     ]);
     if (resposta.error?.code === '42501') return setSituacao('sem-acesso');
-    if (resposta.error || recebe.error) return setSituacao('erro');
+    if (resposta.error || recebe.error || lista.error) return setSituacao('erro');
     setItens(resposta.data);
     setMatriz(recebe.data);
+    setCabecalhos(lista.data);
     setSituacao('pronto');
   }, []);
 
@@ -149,11 +162,11 @@ export default function PedidosDasFiliaisPage() {
 
   // O cruzamento já veio pronto do banco; o filtro só esconde linhas
   const vistos = filtro ? itens.filter((i) => i.finalidade === filtro) : itens;
-  const daMatriz = vistos.filter((i) => i.da_matriz > 0);
+  const recebe = loja === matriz;
   const compras = listaDeCompra(vistos);
-  const conferir = vistos.filter((i) => i.destino === 'contar' || i.destino === 'conferir');
-  const resolvidos = vistos.filter((i) => i.destino === 'resolvido').reverse();
-  const abertos = vistos.filter((i) => i.destino !== 'resolvido');
+  const pedidos = agruparPorPedido(vistos);
+  const abertos = pedidos.filter((p) => p.aberto);
+  const atendidos = pedidos.filter((p) => !p.aberto).reverse();
   const leituras = itens.flatMap((i) => (i.saldo_lido_em ? [i.saldo_lido_em] : [])).sort();
   const ultimaLeitura = leituras.length > 0 ? leituras[0] : null;
 
@@ -168,20 +181,156 @@ export default function PedidosDasFiliaisPage() {
     </button>
   );
 
-  const semBotao = (i: ItemPedido) => (
-    <li key={i.item_id} className={LINHA}>
+  function fecharAlteracao() {
+    setAlterando(null);
+    carregar();
+  }
+
+  // Só a Matriz separa e compra
+  const botoes = (i: ItemPedido) => {
+    const aConferir = i.destino === 'contar' || i.destino === 'conferir';
+    const falta = i.quantidade - i.separada - i.comprada;
+    const [separar, comprar] = aConferir ? [falta, falta] : [i.da_matriz, i.comprar];
+    return (
+      <>
+        {separar > 0 && (
+          <button
+            disabled={ocupado}
+            onClick={() => resolver('separar', [{ id: i.item_id, quantidade: separar }])}
+            aria-label={`Separei ${separar} un. de ${i.codigo} do pedido ${i.numero}`}
+            className={`${BOTAO} bg-emerald-700 hover:bg-emerald-800 text-white`}
+          >
+            {aConferir ? 'Achei e separei' : `Separei ${separar} un.`}
+          </button>
+        )}
+        {/* O saldo do sistema falha: se a prateleira estiver vazia, vai para o fornecedor */}
+        {i.da_matriz > 0 && (
+          <button
+            disabled={ocupado}
+            onClick={() => resolver('comprar', [{ id: i.item_id, quantidade: i.da_matriz }])}
+            aria-label={`Não achei ${i.codigo} na prateleira, já pedi ao fornecedor`}
+            className={`${BOTAO} border border-sky-700 text-sky-800 hover:bg-sky-50`}
+          >
+            Não achei, já pedi
+          </button>
+        )}
+        {comprar > 0 && (
+          <button
+            disabled={ocupado}
+            onClick={() => resolver('comprar', [{ id: i.item_id, quantidade: comprar }])}
+            aria-label={`Já pedi ${comprar} un. de ${i.codigo} do pedido ${i.numero}`}
+            className={`${BOTAO} bg-sky-700 hover:bg-sky-800 text-white`}
+          >
+            {aConferir ? 'Não tem, já pedi' : `Já pedi ${comprar} un.`}
+          </button>
+        )}
+      </>
+    );
+  };
+
+  const linhaDoPedido = (i: ItemPedido) => (
+    <li key={i.item_id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
       <Foto i={i} />
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0 flex-1">
         <Peca i={i} />
-        <Etiquetas i={i} />
-        <Origem i={i} />
+        <NoDesenho i={i} />
         <div className="text-sm text-slate-700">
-          {i.quantidade} un. • {situacaoParaFilial(i)}
+          <strong>{i.quantidade} un.</strong> • {situacaoParaFilial(i)}
         </div>
+        {recebe && i.nome && i.destino !== 'resolvido' && (
+          <div className="text-sm text-slate-700">Endereço: {i.endereco ?? 'sem endereço'}</div>
+        )}
+        {recebe && i.destino === 'contar' && (
+          <div className="text-sm text-amber-900">
+            Saldo negativo ({i.disponivel}): conte a prateleira e acerte na Infopoint
+          </div>
+        )}
+        {recebe && i.destino === 'conferir' && (
+          <div className="text-sm text-amber-900">
+            {i.nome
+              ? 'Peça sem código na Infopoint: confira a prateleira'
+              : 'Não bateu com o cadastro: escolha a peça certa'}
+          </div>
+        )}
         {i.repetido && <Repetido />}
+        {/* Sem nome: o que foi digitado não bateu com nenhuma peça do cadastro */}
+        {recebe && i.destino === 'conferir' && !i.nome && (
+          <PecasParecidas itemId={i.item_id} aoLigar={carregar} />
+        )}
       </div>
-      {i.destino !== 'resolvido' && i.separada + i.comprada === 0 && cancelar(i)}
+      {i.destino !== 'resolvido' && (
+        <div className="flex flex-wrap gap-1">
+          {recebe && i.nome && botoes(i)}
+          {(recebe || i.separada + i.comprada === 0) && cancelar(i)}
+        </div>
+      )}
     </li>
+  );
+
+  const cartao = ({ numero, itens: doPedido, aberto }: PedidoDaLoja) => {
+    const [primeiro] = doPedido;
+    const cabecalho = cabecalhos.find((c) => c.numero === numero);
+    // O filtro é por pedido, então aqui estão todas as peças dele
+    const alteraveis = doPedido.filter(podeAlterar);
+    return (
+      <li key={numero} className="overflow-hidden rounded-xl border border-slate-300 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-100 px-4 py-3">
+          <div>
+            <h3 className="flex flex-wrap items-center gap-2 font-bold">
+              Pedido nº {numero}
+              <Etiqueta finalidade={primeiro.finalidade} />
+            </h3>
+            <p className="text-sm text-slate-700">
+              {primeiro.loja} • {primeiro.quem_pediu} •{' '}
+              {primeiro.canal === 'whatsapp' && 'WhatsApp • '}
+              {new Date(primeiro.criado_em).toLocaleDateString('pt-BR')} • {doPedido.length} peça(s)
+            </p>
+            {primeiro.observacao && (
+              <p className="text-sm text-slate-700">Recado: {primeiro.observacao}</p>
+            )}
+            {cabecalho && <HistoricoDoPedido alteracoes={cabecalho.alteracoes} />}
+          </div>
+          {aberto && cabecalho && alterando !== numero && (
+            <button
+              disabled={ocupado}
+              onClick={() => setAlterando(numero)}
+              aria-label={`Alterar o pedido ${numero}`}
+              className={`${BOTAO} border border-orange-600 bg-white text-orange-700 hover:bg-orange-50`}
+            >
+              Alterar pedido
+            </button>
+          )}
+        </div>
+        {cabecalho && alterando === numero ? (
+          <div className="p-4">
+            <AlterarPedido
+              id={cabecalho.id}
+              itens={alteraveis.map((i) => ({
+                id: i.item_id,
+                nome: i.nome ?? i.codigo,
+                codigo: i.codigo,
+                quantidade: i.quantidade,
+              }))}
+              aoSalvar={fecharAlteracao}
+              aoFechar={fecharAlteracao}
+            />
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-200">{doPedido.map(linhaDoPedido)}</ul>
+        )}
+      </li>
+    );
+  };
+
+  const listaDePedidos = (
+    <>
+      <Secao titulo="Em andamento" vazio="Nenhum pedido em andamento.">
+        {abertos.map(cartao)}
+      </Secao>
+      <Secao titulo="Resolvidos nos últimos 30 dias" vazio="Nada por aqui ainda.">
+        {atendidos.map(cartao)}
+      </Secao>
+    </>
   );
 
   return (
@@ -254,168 +403,95 @@ export default function PedidosDasFiliaisPage() {
           <p role="alert" className="text-red-700 text-center py-12">
             Não foi possível carregar os pedidos. Confira a internet e toque em Atualizar.
           </p>
-        ) : loja !== matriz ? (
-          <>
-            <Secao titulo="Em andamento" vazio="Nenhum pedido em andamento.">
-              {abertos.map(semBotao)}
-            </Secao>
-            <Secao titulo="Resolvidos nos últimos 30 dias" vazio="Nada por aqui ainda.">
-              {resolvidos.map(semBotao)}
-            </Secao>
-          </>
+        ) : !recebe ? (
+          listaDePedidos
         ) : (
           <>
-            <LancarDoWhatsApp
-              aoLancar={(texto) => {
-                setAviso(texto);
-                carregar();
-              }}
-            />
-            {ultimaLeitura && (
-              <p className="text-xs text-slate-600 mb-4">
-                Saldo do estoque 1 lido da Infopoint em{' '}
-                {new Date(ultimaLeitura).toLocaleString('pt-BR', {
-                  dateStyle: 'short',
-                  timeStyle: 'short',
-                })}
-                .
-              </p>
-            )}
-            <Secao titulo="Sai da Matriz" vazio="Nada para separar.">
-              {daMatriz.map((i) => (
-                <li key={i.item_id} className={LINHA}>
-                  <Foto i={i} />
-                  <div className="flex-1 min-w-0">
-                    <Peca i={i} />
-                    <Etiquetas i={i} />
-                    <Origem i={i} />
-                    <div className="text-sm text-slate-700">
-                      Endereço: {i.endereco ?? 'sem endereço'}
-                      {i.comprar > 0 && ` • faltam ${i.comprar}, na lista de compra`}
-                    </div>
-                    {i.repetido && <Repetido />}
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    <button
-                      disabled={ocupado}
-                      onClick={() =>
-                        resolver('separar', [{ id: i.item_id, quantidade: i.da_matriz }])
-                      }
-                      className={`${BOTAO} bg-emerald-700 hover:bg-emerald-800 text-white`}
-                    >
-                      Separei {i.da_matriz} un.
-                    </button>
-                    {/* O saldo do sistema falha: se a prateleira estiver vazia, vai para o fornecedor */}
-                    <button
-                      disabled={ocupado}
-                      onClick={() =>
-                        resolver('comprar', [{ id: i.item_id, quantidade: i.da_matriz }])
-                      }
-                      aria-label={`Não achei ${i.codigo} na prateleira, já pedi ao fornecedor`}
-                      className={`${BOTAO} border border-sky-700 text-sky-800 hover:bg-sky-50`}
-                    >
-                      Não achei, já pedi
-                    </button>
-                    {cancelar(i)}
-                  </div>
-                </li>
+            <div
+              role="group"
+              aria-label="O que mostrar"
+              className="mb-5 flex border-b border-slate-300"
+            >
+              {(
+                [
+                  ['pedidos', `Pedidos (${abertos.length})`],
+                  ['compra', `Lista de compra (${compras.length})`],
+                ] as const
+              ).map(([valor, titulo]) => (
+                <button
+                  key={valor}
+                  onClick={() => setAba(valor)}
+                  aria-pressed={aba === valor}
+                  className={`-mb-px border-b-2 px-4 py-2 font-semibold ${
+                    aba === valor
+                      ? 'border-orange-600 text-orange-700'
+                      : 'border-transparent text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {titulo}
+                </button>
               ))}
-            </Secao>
-            <ArquivoDaFabrica
-              itens={itens}
-              finalidade={filtro}
-              ocupado={ocupado}
-              aoPedir={(alvos) => resolver('comprar', alvos)}
-            />
-            <Secao titulo="Lista de compra" vazio="Nada para comprar.">
-              {compras.map((c) => (
-                <li key={c.codigo} className={LINHA}>
-                  <Foto i={c.itens.find((i) => i.desenho_url) ?? c.itens[0]} />
-                  <div className="flex-1 min-w-0">
-                    <Peca i={c} />
-                    {c.itens.map((i) => (
-                      <div key={i.item_id} className="flex flex-wrap items-center gap-x-2">
-                        <span className="text-sm font-semibold">{i.comprar} un.</span>
-                        <Etiquetas i={i} />
-                        <Origem i={i} />
-                        {i.repetido && <Repetido />}
-                        {i.da_matriz === 0 && cancelar(i)}
-                      </div>
-                    ))}
-                  </div>
-                  <button
-                    disabled={ocupado}
-                    onClick={() =>
-                      resolver(
-                        'comprar',
-                        c.itens.map((i) => ({ id: i.item_id, quantidade: i.comprar }))
-                      )
-                    }
-                    className={`${BOTAO} bg-sky-700 hover:bg-sky-800 text-white`}
-                  >
-                    Já pedi {c.total} un.
-                  </button>
-                </li>
-              ))}
-            </Secao>
-            <Secao titulo="Contar ou conferir antes" vazio="Nada para conferir.">
-              {conferir.map((i) => (
-                <li key={i.item_id} className={LINHA}>
-                  <Foto i={i} />
-                  <div className="flex-1 min-w-0">
-                    <Peca i={i} />
-                    <Etiquetas i={i} />
-                    <Origem i={i} />
-                    <div className="text-sm text-amber-900">
-                      {i.quantidade - i.separada - i.comprada} un. •{' '}
-                      {i.destino === 'contar'
-                        ? `Saldo negativo (${i.disponivel}): conte a prateleira e acerte na Infopoint`
-                        : i.nome
-                          ? 'Peça sem código na Infopoint: confira a prateleira'
-                          : 'Não bateu com o cadastro: escolha a peça certa'}
-                    </div>
-                    {i.repetido && <Repetido />}
-                    {i.nome && (
-                      <div className="text-sm text-slate-700">
-                        Endereço: {i.endereco ?? 'sem endereço'}
-                      </div>
-                    )}
-                    {/* Sem nome: o que foi digitado não bateu com nenhuma peça do cadastro */}
-                    {!i.nome && <PecasParecidas itemId={i.item_id} aoLigar={carregar} />}
-                  </div>
-                  {i.nome && (
-                    <div className="flex flex-wrap gap-1">
-                      {(['separar', 'comprar'] as const).map((acao) => (
-                        <button
-                          key={acao}
-                          disabled={ocupado}
-                          onClick={() =>
-                            resolver(acao, [
-                              {
-                                id: i.item_id,
-                                quantidade: i.quantidade - i.separada - i.comprada,
-                              },
-                            ])
-                          }
-                          aria-label={`${acao === 'separar' ? 'Achei' : 'Já pedi'} ${i.codigo} do pedido ${i.numero}`}
-                          className={`${BOTAO} text-white ${
-                            acao === 'separar'
-                              ? 'bg-emerald-700 hover:bg-emerald-800'
-                              : 'bg-sky-700 hover:bg-sky-800'
-                          }`}
-                        >
-                          {acao === 'separar' ? 'Achei e separei' : 'Não tem, já pedi'}
-                        </button>
+            </div>
+            {/* A aba escondida continua montada, para não perder o que foi digitado ou liberado */}
+            <div hidden={aba !== 'pedidos'}>
+              <LancarDoWhatsApp
+                aoLancar={(texto) => {
+                  setAviso(texto);
+                  carregar();
+                }}
+              />
+              {ultimaLeitura && (
+                <p className="text-xs text-slate-600 mb-4">
+                  Saldo do estoque 1 lido da Infopoint em{' '}
+                  {new Date(ultimaLeitura).toLocaleString('pt-BR', {
+                    dateStyle: 'short',
+                    timeStyle: 'short',
+                  })}
+                  .
+                </p>
+              )}
+              {listaDePedidos}
+            </div>
+            <div hidden={aba !== 'compra'}>
+              <ArquivoDaFabrica
+                itens={itens}
+                finalidade={filtro}
+                ocupado={ocupado}
+                aoPedir={(alvos) => resolver('comprar', alvos)}
+              />
+              <Secao titulo="Lista de compra" vazio="Nada para comprar.">
+                {compras.map((c) => (
+                  <li key={c.codigo} className={LINHA}>
+                    <Foto i={c.itens.find((i) => i.desenho_url) ?? c.itens[0]} />
+                    <div className="flex-1 min-w-0">
+                      <Peca i={c} />
+                      {c.itens.map((i) => (
+                        <div key={i.item_id} className="flex flex-wrap items-center gap-x-2">
+                          <span className="text-sm font-semibold">{i.comprar} un.</span>
+                          <Etiqueta finalidade={i.finalidade} />
+                          <NoDesenho i={i} />
+                          <Origem i={i} />
+                          {i.repetido && <Repetido />}
+                          {i.da_matriz === 0 && cancelar(i)}
+                        </div>
                       ))}
                     </div>
-                  )}
-                  {cancelar(i)}
-                </li>
-              ))}
-            </Secao>
-            <Secao titulo="Resolvidos nos últimos 30 dias" vazio="Nada por aqui ainda.">
-              {resolvidos.map(semBotao)}
-            </Secao>
+                    <button
+                      disabled={ocupado}
+                      onClick={() =>
+                        resolver(
+                          'comprar',
+                          c.itens.map((i) => ({ id: i.item_id, quantidade: i.comprar }))
+                        )
+                      }
+                      className={`${BOTAO} bg-sky-700 hover:bg-sky-800 text-white`}
+                    >
+                      Já pedi {c.total} un.
+                    </button>
+                  </li>
+                ))}
+              </Secao>
+            </div>
           </>
         )}
       </div>

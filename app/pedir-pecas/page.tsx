@@ -17,6 +17,7 @@ import RecorteDoDesenho from '@/components/pedidos/RecorteDoDesenho';
 import { Maquina } from '@/lib/catalogo';
 import { LOJAS } from '@/lib/lojas';
 import { FINALIDADES, Finalidade } from '@/lib/pedidosInternos';
+import { guardar, guardarQuemPede, ler, lerQuemPede } from '@/lib/pedidosDoAparelho';
 import { supabase } from '@/lib/supabase';
 
 // Pedido de peças para quem não tem a senha da loja. Não mostra preço nem estoque e não
@@ -26,29 +27,14 @@ const PAGINA = '/pedir-pecas';
 const CAMPO =
   'mt-1 w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500';
 const CHAVE_PEDIDOS = 'cial-meus-pedidos';
-const CHAVE_QUEM = 'cial-quem-pede';
 // Pedido ainda não enviado: vale enquanto a aba estiver aberta
 const CHAVE_RASCUNHO = 'cial-pedido-aberto';
+// Pedido já enviado que vai receber as peças escolhidas, no lugar de criar outro
+const CHAVE_ACRESCENTAR = 'cial-acrescentar';
 
 interface PedidoGuardado {
   id: string;
   numero: number;
-}
-
-function ler<T>(chave: string, padrao: T, onde = localStorage): T {
-  try {
-    return JSON.parse(onde.getItem(chave) ?? '') ?? padrao;
-  } catch {
-    return padrao;
-  }
-}
-
-function guardar(chave: string, valor: unknown, onde = localStorage) {
-  try {
-    onde.setItem(chave, JSON.stringify(valor));
-  } catch {
-    // Aparelho sem espaço ou em modo privado: o pedido já foi enviado, só não fica na lista
-  }
 }
 
 function Voltar({ href, children }: { href: string; children: string }) {
@@ -149,8 +135,10 @@ function PedirPecas() {
   const parametros = useSearchParams();
   const id = parametros.get('id');
   const acompanhar = parametros.get('pedido');
+  const pedidoParaAcrescentar = parametros.get('acrescentar');
   // Fica nesta tela enquanto a pessoa troca de máquina
   const [escolhas, setEscolhas] = useState<Escolha[]>([]);
+  const [acrescentar, setAcrescentar] = useState<PedidoGuardado | null>(null);
   const [rascunhoLido, setRascunhoLido] = useState(false);
   const [finalidade, setFinalidade] = useState<Finalidade | ''>('');
   const [loja, setLoja] = useState('');
@@ -162,10 +150,11 @@ function PedirPecas() {
 
   useEffect(() => {
     setMeusPedidos(ler<PedidoGuardado[]>(CHAVE_PEDIDOS, []));
-    const salvo = ler(CHAVE_QUEM, { loja: '', quem: '' });
+    const salvo = lerQuemPede();
     setLoja(salvo.loja);
     setQuem(salvo.quem);
     setEscolhas(ler<Escolha[]>(CHAVE_RASCUNHO, [], sessionStorage));
+    setAcrescentar(ler<PedidoGuardado | null>(CHAVE_ACRESCENTAR, null, sessionStorage));
     setRascunhoLido(true);
   }, []);
 
@@ -173,6 +162,24 @@ function PedirPecas() {
   useEffect(() => {
     if (rascunhoLido) guardar(CHAVE_RASCUNHO, escolhas, sessionStorage);
   }, [rascunhoLido, escolhas]);
+
+  useEffect(() => {
+    if (!pedidoParaAcrescentar) return;
+    async function abrir(pedido: string) {
+      const resposta = await supabase?.rpc('pedido_acompanhar', { p_id: pedido });
+      if (resposta?.data) receberPecas({ id: pedido, numero: resposta.data.numero });
+      else setErro('Não foi possível abrir o pedido. Volte e tente de novo.');
+      // Sai do endereço para continuar valendo ao trocar de máquina
+      router.replace(PAGINA);
+    }
+    abrir(pedidoParaAcrescentar);
+  }, [pedidoParaAcrescentar, router]);
+
+  function receberPecas(pedido: PedidoGuardado | null) {
+    setErro('');
+    setAcrescentar(pedido);
+    guardar(CHAVE_ACRESCENTAR, pedido, sessionStorage);
+  }
 
   const quantidadeDe = (chave: string) => escolhas.find((e) => e.chave === chave)?.quantidade ?? 0;
 
@@ -190,27 +197,47 @@ function PedirPecas() {
     if (!supabase || enviando) return;
     setErro('');
     setEnviando(true);
+    const itens = escolhas.map((x) =>
+      x.digitada
+        ? { codigo: x.nome, quantidade: x.quantidade }
+        : {
+            peca_id: x.chave,
+            equipamento_id: x.equipamentoId,
+            numero_desenho: x.numero,
+            quantidade: x.quantidade,
+          }
+    );
+    if (acrescentar) {
+      const { error } = await supabase.rpc('pedido_alterar', {
+        p_id: acrescentar.id,
+        p_quem: quem.trim(),
+        p_itens: [],
+        p_novos: itens,
+      });
+      setEnviando(false);
+      if (error)
+        return setErro(
+          error.code === '23514'
+            ? `O pedido nº ${acrescentar.numero} não aceita mais peças, porque já foi atendido ou está cheio. Faça um pedido novo.`
+            : 'Não foi possível incluir. Confira a internet e tente de novo.'
+        );
+      guardarQuemPede({ ...lerQuemPede(), quem: quem.trim() });
+      setEscolhas([]);
+      receberPecas(null);
+      return router.push(`${PAGINA}?pedido=${acrescentar.id}`);
+    }
     const { data, error } = await supabase.rpc('pedir_pecas', {
       p_loja: loja,
       p_quem: quem.trim(),
       p_finalidade: finalidade,
       p_observacao: observacao.trim() || null,
-      p_itens: escolhas.map((x) =>
-        x.digitada
-          ? { codigo: x.nome, quantidade: x.quantidade }
-          : {
-              peca_id: x.chave,
-              equipamento_id: x.equipamentoId,
-              numero_desenho: x.numero,
-              quantidade: x.quantidade,
-            }
-      ),
+      p_itens: itens,
     });
     setEnviando(false);
     if (error) return setErro('Não foi possível enviar. Confira a internet e tente de novo.');
     const pedidos = [{ id: data.id, numero: data.numero }, ...meusPedidos].slice(0, 10);
     guardar(CHAVE_PEDIDOS, pedidos);
-    guardar(CHAVE_QUEM, { loja, quem: quem.trim() });
+    guardarQuemPede({ loja, quem: quem.trim() });
     setMeusPedidos(pedidos);
     setEscolhas([]);
     setFinalidade('');
@@ -228,6 +255,21 @@ function PedirPecas() {
 
   return (
     <>
+      {acrescentar && (
+        <div
+          role="status"
+          className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-300 bg-orange-50 p-4 text-sm"
+        >
+          <strong>Incluindo peças no pedido nº {acrescentar.numero}</strong>
+          <button
+            type="button"
+            onClick={() => receberPecas(null)}
+            className="font-semibold text-orange-800 underline"
+          >
+            Fazer um pedido novo
+          </button>
+        </div>
+      )}
       {id ? (
         <PecasDaMaquina
           key={id}
@@ -276,7 +318,9 @@ function PedirPecas() {
           onSubmit={enviar}
           className="mt-6 bg-white border border-slate-200 rounded-xl p-4 space-y-4"
         >
-          <h2 className="text-lg font-bold">Seu pedido</h2>
+          <h2 className="text-lg font-bold">
+            {acrescentar ? `Incluir no pedido nº ${acrescentar.numero}` : 'Seu pedido'}
+          </h2>
           <ul className="divide-y divide-slate-100">
             {escolhas.map((x) => (
               <li key={x.chave} className="flex flex-wrap items-center gap-3 py-3">
@@ -298,41 +342,47 @@ function PedirPecas() {
               </li>
             ))}
           </ul>
-          <fieldset>
-            <legend className="text-sm font-medium text-slate-700">Para que é o pedido?</legend>
-            <div className="mt-1 grid sm:grid-cols-2 gap-2">
-              {(Object.keys(FINALIDADES) as Finalidade[]).map((f) => (
-                <label
-                  key={f}
-                  className="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-3 text-sm cursor-pointer has-[:checked]:border-orange-600 has-[:checked]:bg-orange-50"
+          {!acrescentar && (
+            <>
+              <fieldset>
+                <legend className="text-sm font-medium text-slate-700">Para que é o pedido?</legend>
+                <div className="mt-1 grid sm:grid-cols-2 gap-2">
+                  {(Object.keys(FINALIDADES) as Finalidade[]).map((f) => (
+                    <label
+                      key={f}
+                      className="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-3 text-sm cursor-pointer has-[:checked]:border-orange-600 has-[:checked]:bg-orange-50"
+                    >
+                      <input
+                        type="radio"
+                        name="finalidade"
+                        required
+                        checked={finalidade === f}
+                        onChange={() => setFinalidade(f)}
+                        className="accent-orange-600"
+                      />
+                      {f === 'estoque'
+                        ? 'Repor o estoque da loja'
+                        : 'Encomenda, alguém está esperando'}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <label className="block text-sm font-medium text-slate-700">
+                Loja que precisa das peças
+                <select
+                  required
+                  value={loja}
+                  onChange={(e) => setLoja(e.target.value)}
+                  className={CAMPO}
                 >
-                  <input
-                    type="radio"
-                    name="finalidade"
-                    required
-                    checked={finalidade === f}
-                    onChange={() => setFinalidade(f)}
-                    className="accent-orange-600"
-                  />
-                  {f === 'estoque' ? 'Repor o estoque da loja' : 'Encomenda, alguém está esperando'}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <label className="block text-sm font-medium text-slate-700">
-            Loja que precisa das peças
-            <select
-              required
-              value={loja}
-              onChange={(e) => setLoja(e.target.value)}
-              className={CAMPO}
-            >
-              <option value="">Escolha...</option>
-              {LOJAS.map((l) => (
-                <option key={l.nome}>{l.nome}</option>
-              ))}
-            </select>
-          </label>
+                  <option value="">Escolha...</option>
+                  {LOJAS.map((l) => (
+                    <option key={l.nome}>{l.nome}</option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
           <label className="block text-sm font-medium text-slate-700">
             Seu nome
             <input
@@ -346,17 +396,19 @@ function PedirPecas() {
               className={CAMPO}
             />
           </label>
-          <label className="block text-sm font-medium text-slate-700">
-            Recado
-            <textarea
-              rows={2}
-              maxLength={500}
-              value={observacao}
-              onChange={(e) => setObservacao(e.target.value)}
-              placeholder="Ex.: preciso até sexta"
-              className={CAMPO}
-            />
-          </label>
+          {!acrescentar && (
+            <label className="block text-sm font-medium text-slate-700">
+              Recado
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={observacao}
+                onChange={(e) => setObservacao(e.target.value)}
+                placeholder="Ex.: preciso até sexta"
+                className={CAMPO}
+              />
+            </label>
+          )}
           {erro && (
             <p role="alert" className="text-sm text-red-700">
               {erro}
@@ -368,7 +420,11 @@ function PedirPecas() {
             className="w-full inline-flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white font-semibold px-4 py-3 rounded-lg"
           >
             <Send className="w-4 h-4" />
-            {enviando ? 'Enviando...' : 'Enviar pedido'}
+            {enviando
+              ? 'Enviando...'
+              : acrescentar
+                ? `Incluir no pedido nº ${acrescentar.numero}`
+                : 'Enviar pedido'}
           </button>
         </form>
       )}

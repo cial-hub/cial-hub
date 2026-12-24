@@ -40,6 +40,42 @@ export interface ItemPedido {
   desenho_y: number | null;
 }
 
+// Uma mudança feita depois de o pedido ser enviado: 0 antes é peça incluída, 0 depois é tirada
+export interface Alteracao {
+  nome: string;
+  antes: number;
+  depois: number;
+  quem: string | null;
+  criado_em: string;
+}
+
+export interface Cabecalho {
+  id: string;
+  numero: number;
+  alteracoes: Alteracao[];
+}
+
+export interface PedidoDaLoja {
+  numero: number;
+  // Todos os itens têm a mesma loja, data e pessoa: a primeira linha serve de cabeçalho
+  itens: ItemPedido[];
+  aberto: boolean;
+}
+
+// O painel vem com uma linha por peça; aqui volta a ser um grupo por pedido, na mesma ordem
+export function agruparPorPedido(itens: ItemPedido[]): PedidoDaLoja[] {
+  const pedidos = new Map<number, ItemPedido[]>();
+  for (const i of itens) pedidos.set(i.numero, [...(pedidos.get(i.numero) ?? []), i]);
+  return Array.from(pedidos, ([numero, doPedido]) => ({
+    numero,
+    itens: doPedido,
+    aberto: doPedido.some((i) => i.destino !== 'resolvido'),
+  }));
+}
+
+export const podeAlterar = (i: { separada: number; comprada: number; cancelado: boolean }) =>
+  i.separada + i.comprada === 0 && !i.cancelado;
+
 export interface Compra {
   codigo: string;
   nome: string | null;

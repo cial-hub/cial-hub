@@ -189,7 +189,7 @@ export default function ArquivoDaFabrica({
             onChange={(e) => setComConferir(e.target.checked)}
             className="mt-0.5 h-4 w-4 accent-orange-600"
           />
-          Incluir também o que está em Contar ou conferir antes
+          Incluir também as peças que ainda falta contar ou conferir
         </label>
       )}
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
