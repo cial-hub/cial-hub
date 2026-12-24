@@ -127,12 +127,6 @@ function LinhaItem({
             {item.pecas?.sku_infopoint
               ? `No sistema (matriz): ${item.pecas.estoque_cache ?? 0}`
               : 'Sem estoque no sistema para esta peça'}
-            {item.pecas?.endereco_estoque && (
-              <>
-                {' • Endereço: '}
-                <strong className="text-slate-800">{item.pecas.endereco_estoque}</strong>
-              </>
-            )}
           </div>
         </div>
         {!bloqueado && aoRemover && (
@@ -209,6 +203,19 @@ function LinhaItem({
             </select>
           </label>
         )}
+        {/* Em destaque para achar a peça na prateleira. É o endereço da matriz na Infopoint */}
+        <div className="text-xs font-medium text-slate-600">
+          Endereço (matriz)
+          <div
+            className={`mt-1 px-3 py-2 rounded-lg border text-sm ${
+              item.pecas?.endereco_estoque
+                ? 'bg-orange-50 border-orange-300 font-bold text-slate-900'
+                : 'bg-slate-50 border-slate-200 text-slate-600'
+            }`}
+          >
+            {item.pecas?.endereco_estoque ?? 'Sem endereço'}
+          </div>
+        </div>
         <div className="ml-auto text-right font-bold">
           {item.preco_unitario_cotado
             ? formatarMoeda(item.preco_unitario_cotado * quantidadeAtendida(item))
