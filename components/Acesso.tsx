@@ -2,9 +2,9 @@
 
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Lock, LogOut, Wrench } from 'lucide-react';
-import { EQUIPE, LOJAS, LojaContext } from '@/lib/lojas';
+import { EQUIPE, LOJAS, LojaContext, TESTE_PEDIDOS } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
 import Logo from '@/components/Logo';
 
@@ -12,13 +12,16 @@ import Logo from '@/components/Logo';
 const CAMINHOS_SEM_SENHA = ['/pedido', '/solicitar-orcamento', '/redefinir-senha'];
 
 const CHAVE_LOJA = 'cial-loja';
+const USUARIOS = [...LOJAS, EQUIPE, ...TESTE_PEDIDOS];
+const PEDIDOS = '/pedidos-das-filiais';
 
-type Situacao = 'verificando' | 'fora' | 'dentro' | 'sem-permissao' | 'erro';
+type Situacao = 'verificando' | 'fora' | 'dentro' | 'so-pedidos' | 'sem-permissao' | 'erro';
 
 // Esta tela só organiza a entrada. Quem protege os dados são as regras do banco
 // (pasta supabase/), que só respondem a usuários da tabela acesso_catalogo.
 export default function Acesso({ children }: { children: ReactNode }) {
   const caminho = usePathname();
+  const router = useRouter();
   const [situacao, setSituacao] = useState<Situacao>('verificando');
   const [usuarioId, setUsuarioId] = useState<string | null | undefined>(undefined);
   const [loja, setLoja] = useState<string | null>(null);
@@ -30,7 +33,7 @@ export default function Acesso({ children }: { children: ReactNode }) {
   // Cada aparelho costuma ficar numa loja só
   useEffect(() => {
     const guardado = localStorage.getItem(CHAVE_LOJA);
-    if (guardado && [...LOJAS, EQUIPE].some((l) => l.usuario === guardado)) setUsuario(guardado);
+    if (guardado && USUARIOS.some((l) => l.usuario === guardado)) setUsuario(guardado);
   }, []);
 
   useEffect(() => {
@@ -54,8 +57,14 @@ export default function Acesso({ children }: { children: ReactNode }) {
       supabase.rpc('minha_loja'),
     ]);
     if (acesso.error || minhaLoja.error) return setSituacao('erro');
-    setLoja(minhaLoja.data ?? null);
-    setSituacao(acesso.data === true ? 'dentro' : 'sem-permissao');
+    if (acesso.data === true) {
+      setLoja(minhaLoja.data ?? null);
+      return setSituacao('dentro');
+    }
+    const pedidos = await supabase.rpc('loja_do_pedido');
+    if (pedidos.error) return setSituacao('erro');
+    setLoja(pedidos.data ?? null);
+    setSituacao(pedidos.data ? 'so-pedidos' : 'sem-permissao');
   }, []);
 
   useEffect(() => {
@@ -63,6 +72,12 @@ export default function Acesso({ children }: { children: ReactNode }) {
     if (usuarioId === null) setSituacao('fora');
     else verificarPermissao();
   }, [usuarioId, verificarPermissao]);
+
+  // Login do teste só tem a parte dos pedidos: qualquer outro endereço leva para ela
+  const foraDosPedidos = situacao === 'so-pedidos' && !caminho.startsWith(PEDIDOS);
+  useEffect(() => {
+    if (foraDosPedidos) router.replace(PEDIDOS);
+  }, [foraDosPedidos, router]);
 
   async function entrar(e: FormEvent) {
     e.preventDefault();
@@ -93,7 +108,7 @@ export default function Acesso({ children }: { children: ReactNode }) {
 
   if (CAMINHOS_SEM_SENHA.includes(caminho)) return <>{children}</>;
 
-  if (situacao === 'dentro') {
+  if (situacao === 'dentro' || (situacao === 'so-pedidos' && !foraDosPedidos)) {
     return (
       <LojaContext.Provider value={loja}>
         <div className="bg-slate-900 px-4 py-1.5 flex items-center justify-between gap-3 text-xs text-slate-300">
@@ -121,7 +136,7 @@ export default function Acesso({ children }: { children: ReactNode }) {
         </div>
 
         <div className="p-6">
-          {situacao === 'verificando' && (
+          {(situacao === 'verificando' || foraDosPedidos) && (
             <p className="text-slate-500 text-center py-6">Verificando acesso...</p>
           )}
 
@@ -136,7 +151,7 @@ export default function Acesso({ children }: { children: ReactNode }) {
                   className="mt-1 w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-base focus:outline-none focus:ring-2 focus:ring-orange-500"
                 >
                   <option value="">Escolha a sua loja</option>
-                  {[...LOJAS, EQUIPE].map((l) => (
+                  {USUARIOS.map((l) => (
                     <option key={l.usuario} value={l.usuario}>
                       {l.nome}
                     </option>

@@ -1,0 +1,78 @@
+// Pedidos das filiais para a Matriz. A separação entre Matriz e compra é feita no banco
+// (supabase/11-pedidos-das-filiais.sql); aqui só se mostra o resultado.
+
+// SUPOSIÇÃO a confirmar, igual à função loja_matriz() do banco
+export const LOJA_MATRIZ = 'Taguatinga';
+
+export type Destino = 'matriz' | 'dividir' | 'comprar' | 'contar' | 'conferir' | 'resolvido';
+
+export interface ItemPedido {
+  item_id: string;
+  numero: number;
+  loja: string;
+  canal: 'catalogo' | 'whatsapp';
+  quem_pediu: string;
+  observacao: string | null;
+  criado_em: string;
+  codigo: string;
+  codigo_infopoint: string | null;
+  nome: string | null;
+  endereco: string | null;
+  quantidade: number;
+  separada: number;
+  comprada: number;
+  cancelado: boolean;
+  da_matriz: number;
+  comprar: number;
+  destino: Destino;
+  disponivel: number | null;
+  saldo_lido_em: string | null;
+  repetido: boolean;
+}
+
+export interface Compra {
+  codigo: string;
+  nome: string | null;
+  codigo_infopoint: string | null;
+  total: number;
+  itens: ItemPedido[];
+}
+
+// Uma linha por peça, somando as filiais: é o que vai para o fornecedor
+export function listaDeCompra(itens: ItemPedido[]): Compra[] {
+  const compras = new Map<string, Compra>();
+  for (const i of itens) {
+    if (i.comprar === 0) continue;
+    const { codigo, nome, codigo_infopoint } = i;
+    const compra = compras.get(codigo) ?? { codigo, nome, codigo_infopoint, total: 0, itens: [] };
+    compra.total += i.comprar;
+    compra.itens.push(i);
+    compras.set(codigo, compra);
+  }
+  return Array.from(compras.values()).sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR'));
+}
+
+export function situacaoParaFilial(i: ItemPedido) {
+  const partes = [];
+  if (i.separada > 0) partes.push(`${i.separada} separada(s) na Matriz`);
+  if (i.comprada > 0) partes.push(`${i.comprada} pedida(s) ao fornecedor`);
+  if (i.cancelado) partes.push('cancelado');
+  if (i.da_matriz > 0) partes.push(`${i.da_matriz} a separar na Matriz`);
+  if (i.comprar > 0) partes.push(`${i.comprar} a comprar`);
+  if (i.destino === 'contar') partes.push('Matriz vai contar o estoque');
+  if (i.destino === 'conferir') partes.push('Matriz vai conferir o código');
+  return partes.join(' • ');
+}
+
+// Uma peça por linha: "1129 121 4800 = 5". O igual evita confundir o código com a quantidade.
+export function lerLinhasDoWhatsApp(texto: string) {
+  const itens: { codigo: string; quantidade: number }[] = [];
+  const erros: string[] = [];
+  for (const linha of texto.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const partes = /^(.+?)\s*=\s*(\d{1,3})$/.exec(linha);
+    if (partes && Number(partes[2]) > 0)
+      itens.push({ codigo: partes[1], quantidade: Number(partes[2]) });
+    else erros.push(linha);
+  }
+  return { itens, erros };
+}
