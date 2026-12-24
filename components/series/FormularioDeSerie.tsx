@@ -3,7 +3,7 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Copy, FileUp } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje, mesmoTexto } from '@/components/oficina/comum';
-import { LOJAS, useLoja } from '@/lib/lojas';
+import { LOJAS, lojaDoCnpj, useLoja } from '@/lib/lojas';
 import { NotaLida, acharModelo, lerNota, temSerie } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
 import {
@@ -78,6 +78,25 @@ export default function FormularioDeSerie({
     modelo.trim() && modelos.length > 0 && !modelos.some((m) => mesmoTexto(m, modelo));
   const duvidosa = /[OISB]/i.test(serie);
 
+  // Nota da STIHL com a lista de séries: acha o modelo pela série da plaqueta
+  useEffect(() => {
+    const limpa = serie.replace(/\s/g, '');
+    if (!nota?.numeradas.length) return;
+    const achada = nota.numeradas.find((m) => m.serie === limpa);
+    setFonte(achada ? 'nota_fiscal' : '');
+    setSerieFonte(achada?.serie ?? '');
+    setModeloFonte(achada?.modelo ?? '');
+    setAvisoDaNota(
+      achada
+        ? `A série está na nota como ${achada.modelo}.`
+        : limpa.length >= 9
+          ? 'Esta série não está na lista desta nota. Confira a plaqueta e a nota.'
+          : `A nota lista ${nota.numeradas.length} séries. Digite a série da plaqueta para procurar.`
+    );
+  }, [nota, serie]);
+
+  const lojaDaNota = nota && (lojaDoCnpj(nota.emitente) ?? lojaDoCnpj(nota.destinatario));
+
   async function abrirNota(e: ChangeEvent<HTMLInputElement>) {
     const arquivo = e.target.files?.[0];
     e.target.value = '';
@@ -91,6 +110,16 @@ export default function FormularioDeSerie({
     setNf(lida.numero);
     setChave(lida.chave);
     setAvisoDaNota('');
+    // Quem emitiu e quem recebeu dizem a operação. Na correção vale o que já estava.
+    const de = lojaDoCnpj(lida.emitente);
+    const para = lojaDoCnpj(lida.destinatario);
+    if (!corrigir && (de || para)) {
+      setOperacao(de && para && de !== para ? 'Transferência' : de ? 'Saída' : 'Entrada');
+      if (!loja) setUnidade(de ?? para ?? '');
+      if (de && para) setDestino(para);
+    }
+    // Nota da STIHL: a série digitada é procurada na lista (efeito acima)
+    if (lida.numeradas.length) return;
     // Óleo, peça e acessório não têm modelo do catálogo: sobra a máquina
     const maquinas = lida.itens.flatMap((i, n) => (acharModelo(i.descricao, modelos) ? [n] : []));
     const unico = lida.itens.length === 1 ? 0 : maquinas.length === 1 ? maquinas[0] : -1;
@@ -334,7 +363,7 @@ export default function FormularioDeSerie({
             <input type="file" accept=".xml,text/xml" onChange={abrirNota} className="sr-only" />
           </label>
         </div>
-        {nota && nota.itens.length > 1 && (
+        {nota && nota.itens.length > 1 && nota.numeradas.length === 0 && (
           <label className={rotulo}>
             Qual item da nota é esta máquina?
             <select
@@ -352,6 +381,11 @@ export default function FormularioDeSerie({
               ))}
             </select>
           </label>
+        )}
+        {loja && lojaDaNota && lojaDaNota !== loja && (
+          <p role="alert" className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
+            Esta nota é da loja {lojaDaNota}, e você entrou como {loja}.
+          </p>
         )}
         {avisoDaNota && (
           <p role="status" className="text-sm text-slate-700">

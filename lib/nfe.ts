@@ -6,7 +6,16 @@ export interface ItemDaNota {
   series: string[];
 }
 
+export interface MaquinaNaNota {
+  serie: string;
+  modelo: string;
+}
+
 export interface NotaLida {
+  emitente: string;
+  destinatario: string;
+  // Notas da STIHL: séries por modelo nas informações complementares
+  numeradas: MaquinaNaNota[];
   numero: string;
   chave: string;
   data: string;
@@ -20,6 +29,15 @@ function seriesDoItem(detalhe: string) {
   return Array.from(new Set(achadas));
 }
 
+// A STIHL escreve "4147 012 2307*FS 161*300000001 300000002 4147 012 2309*FS 221*..."
+// O código seguinte começa com 4 números, então não se mistura com as séries de 9.
+function lerNumeradas(complemento: string): MaquinaNaNota[] {
+  const grupos = complemento.matchAll(/\*\s*([^*]{2,40}?)\s*\*\s*(\d{9}(?:\s+\d{9})*)(?!\d)/g);
+  return Array.from(grupos).flatMap(([, modelo, series]) =>
+    series.split(/\s+/).map((serie) => ({ serie, modelo: modelo.replace(/\s+/g, ' ') }))
+  );
+}
+
 export function lerNota(xml: string): NotaLida | null {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) return null;
@@ -27,7 +45,15 @@ export function lerNota(xml: string): NotaLida | null {
   if (!inf) return null;
   const texto = (pai: Element, nome: string) =>
     pai.getElementsByTagName(nome)[0]?.textContent?.trim() ?? '';
+  const cnpj = (nome: string) => {
+    const parte = inf.getElementsByTagName(nome)[0];
+    return parte ? texto(parte, 'CNPJ') : '';
+  };
+  const complemento = texto(inf, 'infCpl');
   return {
+    emitente: cnpj('emit'),
+    destinatario: cnpj('dest'),
+    numeradas: lerNumeradas(complemento),
     numero: texto(inf, 'nNF'),
     chave: (inf.getAttribute('Id') ?? '').replace(/\D/g, ''),
     data: (texto(inf, 'dhEmi') || texto(inf, 'dEmi')).slice(0, 10),
@@ -44,7 +70,7 @@ export function lerNota(xml: string): NotaLida | null {
         series: seriesDoItem(detalhe),
       };
     }),
-    complemento: texto(inf, 'infCpl'),
+    complemento,
   };
 }
 
@@ -68,4 +94,14 @@ export function temSerie(texto: string, serie: string) {
     .map((c) => c.replace(/[^A-Z0-9]/g, '\\$&'))
     .join('\\s?');
   return new RegExp(`(^|[^A-Z0-9])${padrao}(?![A-Z0-9])`).test(texto.toUpperCase());
+}
+
+// Todas as máquinas com série escrita na nota, da STIHL ou do Infopoint
+export function maquinasDaNota(nota: NotaLida, modelos: string[]): MaquinaNaNota[] {
+  const dosItens = nota.itens.flatMap((i) => {
+    const modelo = acharModelo(i.descricao, modelos);
+    return modelo ? i.series.map((serie) => ({ serie, modelo })) : [];
+  });
+  const todas = new Map([...dosItens, ...nota.numeradas].map((m) => [m.serie, m]));
+  return Array.from(todas.values());
 }

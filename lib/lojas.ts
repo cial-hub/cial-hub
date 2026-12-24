@@ -20,3 +20,13 @@ export const LojaContext = createContext<string | null>(null);
 
 // Loja de quem entrou, ou null para quem ainda usa a senha antiga da equipe
 export const useLoja = () => useContext(LojaContext);
+
+// CNPJ de cada loja, para reconhecer de quem é a nota fiscal
+const LOJA_DO_CNPJ: Record<string, string> = {
+  '00591651000101': 'Taguatinga',
+  '00591651000446': 'Planaltina',
+  '00591651000365': 'Núcleo Bandeirante',
+  '55442442000180': 'Distribuidora',
+};
+
+export const lojaDoCnpj = (cnpj: string): string | null => LOJA_DO_CNPJ[cnpj] ?? null;

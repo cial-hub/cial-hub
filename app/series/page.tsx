@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import Logo from '@/components/Logo';
 import ConsultaDeSeries from '@/components/series/ConsultaDeSeries';
+import EntradaPorNota from '@/components/series/EntradaPorNota';
 import FormularioDeSerie from '@/components/series/FormularioDeSerie';
 import Pendencias from '@/components/series/Pendencias';
 
-const ABAS = ['Registrar', 'Consultar', 'Pendências'] as const;
+const ABAS = ['Registrar', 'Entrada por nota', 'Consultar', 'Pendências'] as const;
 
 export default function SeriesPage() {
   const [aba, setAba] = useState<(typeof ABAS)[number]>('Registrar');
@@ -31,7 +32,7 @@ export default function SeriesPage() {
           <ArrowLeft className="w-4 h-4" />
           Voltar para o catálogo
         </Link>
-        <div className="flex gap-2 mb-5">
+        <div className="flex flex-wrap gap-2 mb-5">
           {ABAS.map((a) => (
             <button
               key={a}
@@ -49,6 +50,7 @@ export default function SeriesPage() {
           ))}
         </div>
         {aba === 'Registrar' && <FormularioDeSerie />}
+        {aba === 'Entrada por nota' && <EntradaPorNota />}
         {aba === 'Consultar' && <ConsultaDeSeries />}
         {aba === 'Pendências' && <Pendencias />}
       </div>
