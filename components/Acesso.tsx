@@ -9,7 +9,7 @@ import { supabase } from '@/lib/supabase';
 import Logo from '@/components/Logo';
 
 // Abrem sem a senha da loja; cada uma tem a própria proteção no banco
-const CAMINHOS_SEM_SENHA = ['/pedido', '/solicitar-orcamento', '/redefinir-senha'];
+const CAMINHOS_SEM_SENHA = ['/pedido', '/solicitar-orcamento', '/redefinir-senha', '/pedir-pecas'];
 
 const CHAVE_LOJA = 'cial-loja';
 
@@ -172,6 +172,12 @@ export default function Acesso({ children }: { children: ReactNode }) {
                 className="block text-center text-sm font-medium text-slate-600 hover:text-orange-700"
               >
                 Redefinir senha
+              </Link>
+              <Link
+                href="/pedir-pecas"
+                className="block text-center text-sm font-semibold border-t border-slate-200 pt-4 text-orange-700 hover:text-orange-800"
+              >
+                Não tem senha? Peça peças por aqui
               </Link>
               <input type="hidden" name="username" autoComplete="username" value={usuario} />
             </form>
