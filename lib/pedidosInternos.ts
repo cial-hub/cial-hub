@@ -1,7 +1,8 @@
 // Pedidos de peças das lojas para a Matriz, separados de orçamentos e OS. A separação entre Matriz e compra é feita no banco
 // (supabase/13 e 14); aqui só se mostra o resultado.
 
-export type Destino = 'matriz' | 'dividir' | 'comprar' | 'contar' | 'conferir' | 'resolvido';
+export type Destino =
+  'matriz' | 'dividir' | 'comprar' | 'contar' | 'conferir' | 'na_compra' | 'resolvido';
 
 export type Finalidade = 'estoque' | 'encomenda';
 export const FINALIDADES: Record<Finalidade, string> = {
@@ -141,7 +142,8 @@ export function situacaoParaFilial(i: ItemPedido) {
   if (i.comprada > 0) partes.push(`${i.comprada} pedida(s) ao fornecedor`);
   if (i.cancelado) partes.push('cancelado');
   if (i.da_matriz > 0) partes.push(`${i.da_matriz} a separar na Matriz`);
-  if (i.comprar > 0) partes.push(`${i.comprar} a comprar`);
+  if (i.comprar > 0)
+    partes.push(`${i.comprar} ${i.destino === 'na_compra' ? 'na lista de compra' : 'a comprar'}`);
   if (i.destino === 'contar') partes.push('Matriz vai contar o estoque');
   if (i.destino === 'conferir') partes.push('Matriz vai conferir o código');
   return partes.join(' • ');
