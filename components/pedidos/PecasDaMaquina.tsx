@@ -7,6 +7,10 @@ import CampoQuantidade from '@/components/CampoQuantidade';
 import { supabase } from '@/lib/supabase';
 
 // Usa o catálogo aberto (pedido_maquina): sem preço, estoque nem código do fabricante.
+// Quem já entrou com a senha da loja vê também o código do fabricante e o endereço.
+
+// A Infopoint só informa o estoque e o endereço da Matriz
+const LOJA_DO_ESTOQUE = 'Taguatinga';
 
 interface Ponto {
   id: string;
@@ -35,6 +39,10 @@ export interface Escolha {
   chave: string;
   nome: string;
   codigo: string | null;
+  // Só para quem entrou com a senha da loja
+  fabricante: string | null;
+  endereco: string | null;
+  semSaldo: boolean;
   quantidade: number;
   digitada: boolean;
   equipamentoId: string | null;
@@ -43,7 +51,41 @@ export interface Escolha {
   desenho: { url: string; x: number; y: number } | null;
 }
 
+interface Conferencia {
+  peca_id: string;
+  pecas: {
+    codigo_fabricante: string;
+    endereco_estoque: string | null;
+    estoque_cache: number | null;
+  } | null;
+}
+
 export type Mudar = (peca: Omit<Escolha, 'quantidade'>, quantidade: number) => void;
+
+// Códigos e endereço, para conferir a peça antes de pedir
+export function DadosDaPeca({ peca }: { peca: Omit<Escolha, 'quantidade'> }) {
+  return (
+    <>
+      {peca.fabricante && (
+        <span className="block font-mono text-xs font-semibold text-orange-700">
+          {peca.fabricante}
+        </span>
+      )}
+      {peca.codigo && (
+        <span className="block text-xs text-slate-500">
+          {peca.fabricante ? 'Infopoint' : 'Cód.'} {peca.codigo}
+        </span>
+      )}
+      {peca.endereco && (
+        <span className="block text-xs text-slate-700">
+          Endereço em {LOJA_DO_ESTOQUE}: {peca.endereco}
+          {/* O saldo do sistema falha, então o endereço continua útil para conferir */}
+          {peca.semSaldo && <span className="text-amber-800"> (saldo zero no sistema)</span>}
+        </span>
+      )}
+    </>
+  );
+}
 
 export function Contador({
   peca,
@@ -93,6 +135,7 @@ export default function PecasDaMaquina({
   );
   const [situacao, setSituacao] = useState<'carregando' | 'pronto' | 'erro'>('carregando');
   const [vistaId, setVistaId] = useState('');
+  const [conferencia, setConferencia] = useState<Conferencia[]>([]);
 
   useEffect(() => {
     async function carregar() {
@@ -105,6 +148,27 @@ export default function PecasDaMaquina({
     carregar();
   }, [id]);
 
+  // Sem senha não pergunta; e o banco recusa a leitura de quem não está em acesso_catalogo
+  useEffect(() => {
+    let atual = true;
+    async function carregar() {
+      setConferencia([]);
+      if (!supabase || !vistaId) return;
+      const { data: acesso } = await supabase.auth.getSession();
+      if (!acesso.session) return;
+      const { data } = await supabase
+        .from('vista_hotspots')
+        .select('peca_id, pecas(codigo_fabricante, endereco_estoque, estoque_cache)')
+        .eq('vista_id', vistaId)
+        .returns<Conferencia[]>();
+      if (atual && data) setConferencia(data);
+    }
+    carregar();
+    return () => {
+      atual = false;
+    };
+  }, [vistaId]);
+
   const vista = maquina?.vistas.find((v) => v.id === vistaId);
 
   // Uma linha por peça, com todos os números que ela tem neste desenho
@@ -114,12 +178,16 @@ export default function PecasDaMaquina({
       .flatMap((peca) => {
         const pontos = vista.pontos.filter((p) => p.peca_id === peca.id);
         if (pontos.length === 0) return [];
+        const dados = conferencia.find((c) => c.peca_id === peca.id)?.pecas;
         const numeros = Array.from(new Set(pontos.flatMap((p) => (p.numero ? [p.numero] : []))));
         return [
           {
             chave: peca.id,
             nome: peca.nome,
             codigo: peca.codigo,
+            fabricante: dados?.codigo_fabricante ?? null,
+            endereco: dados?.endereco_estoque ?? null,
+            semSaldo: !dados?.estoque_cache,
             digitada: false,
             equipamentoId: id,
             maquina: maquina.nome,
@@ -129,7 +197,7 @@ export default function PecasDaMaquina({
         ];
       })
       .sort((a, b) => comparar(a.numero ?? '\uffff', b.numero ?? '\uffff'));
-  }, [maquina, vista, id]);
+  }, [maquina, vista, id, conferencia]);
 
   if (situacao === 'carregando')
     return <p className="text-slate-500 text-center py-12">Carregando desenhos...</p>;
@@ -205,9 +273,7 @@ export default function PecasDaMaquina({
                 </span>
                 <span className="flex-1 min-w-0 text-sm">
                   {linha.nome}
-                  {linha.codigo && (
-                    <span className="block text-xs text-slate-500">Cód. {linha.codigo}</span>
-                  )}
+                  <DadosDaPeca peca={linha} />
                 </span>
                 <Contador peca={linha} quantidade={quantidadeDe(linha.chave)} mudar={mudar} />
               </li>
