@@ -3,7 +3,7 @@
 import { FormEvent, Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Plus, Send } from 'lucide-react';
+import { ArrowLeft, Plus, Send } from 'lucide-react';
 import CatalogoDeMaquinas from '@/components/CatalogoDeMaquinas';
 import Logo from '@/components/Logo';
 import AcompanharPedido from '@/components/pedidos/AcompanharPedido';
@@ -27,26 +27,40 @@ const CAMPO =
   'mt-1 w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500';
 const CHAVE_PEDIDOS = 'cial-meus-pedidos';
 const CHAVE_QUEM = 'cial-quem-pede';
+// Pedido ainda não enviado: vale enquanto a aba estiver aberta
+const CHAVE_RASCUNHO = 'cial-pedido-aberto';
 
 interface PedidoGuardado {
   id: string;
   numero: number;
 }
 
-function ler<T>(chave: string, padrao: T): T {
+function ler<T>(chave: string, padrao: T, onde = localStorage): T {
   try {
-    return JSON.parse(localStorage.getItem(chave) ?? '') ?? padrao;
+    return JSON.parse(onde.getItem(chave) ?? '') ?? padrao;
   } catch {
     return padrao;
   }
 }
 
-function guardar(chave: string, valor: unknown) {
+function guardar(chave: string, valor: unknown, onde = localStorage) {
   try {
-    localStorage.setItem(chave, JSON.stringify(valor));
+    onde.setItem(chave, JSON.stringify(valor));
   } catch {
     // Aparelho sem espaço ou em modo privado: o pedido já foi enviado, só não fica na lista
   }
+}
+
+function Voltar({ href, children }: { href: string; children: string }) {
+  return (
+    <Link
+      href={href}
+      className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-orange-600 mb-5"
+    >
+      <ArrowLeft className="w-4 h-4" />
+      {children}
+    </Link>
+  );
 }
 
 function EscolherMaquina() {
@@ -93,6 +107,7 @@ function PorCodigo({ mudar }: { mudar: Mudar }) {
         codigo: null,
         fabricante: null,
         endereco: null,
+        semSaldo: false,
         digitada: true,
         equipamentoId: null,
         maquina: null,
@@ -136,6 +151,7 @@ function PedirPecas() {
   const acompanhar = parametros.get('pedido');
   // Fica nesta tela enquanto a pessoa troca de máquina
   const [escolhas, setEscolhas] = useState<Escolha[]>([]);
+  const [rascunhoLido, setRascunhoLido] = useState(false);
   const [finalidade, setFinalidade] = useState<Finalidade | ''>('');
   const [loja, setLoja] = useState('');
   const [quem, setQuem] = useState('');
@@ -149,7 +165,14 @@ function PedirPecas() {
     const salvo = ler(CHAVE_QUEM, { loja: '', quem: '' });
     setLoja(salvo.loja);
     setQuem(salvo.quem);
+    setEscolhas(ler<Escolha[]>(CHAVE_RASCUNHO, [], sessionStorage));
+    setRascunhoLido(true);
   }, []);
+
+  // Voltar para a tela principal não perde as peças escolhidas
+  useEffect(() => {
+    if (rascunhoLido) guardar(CHAVE_RASCUNHO, escolhas, sessionStorage);
+  }, [rascunhoLido, escolhas]);
 
   const quantidadeDe = (chave: string) => escolhas.find((e) => e.chave === chave)?.quantidade ?? 0;
 
@@ -197,7 +220,10 @@ function PedirPecas() {
 
   if (acompanhar)
     return (
-      <AcompanharPedido key={acompanhar} id={acompanhar} novo={parametros.get('novo') === '1'} />
+      <>
+        <Voltar href={PAGINA}>Voltar para pedir peças</Voltar>
+        <AcompanharPedido key={acompanhar} id={acompanhar} novo={parametros.get('novo') === '1'} />
+      </>
     );
 
   return (
@@ -212,6 +238,8 @@ function PedirPecas() {
         />
       ) : (
         <>
+          {/* Sem senha, a tela principal é a de entrada */}
+          <Voltar href="/">Voltar para a tela principal</Voltar>
           {meusPedidos.length > 0 && (
             <nav
               aria-label="Meus pedidos"
