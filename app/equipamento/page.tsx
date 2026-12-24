@@ -239,6 +239,7 @@ function EquipamentoConteudo() {
       return (
         p.nome.toLowerCase().includes(termo) ||
         p.codigo_fabricante.toLowerCase().includes(termo) ||
+        (p.sku_infopoint ?? '').toLowerCase().includes(termo) ||
         num.includes(termo)
       );
     });
@@ -565,6 +566,10 @@ function EquipamentoConteudo() {
                       <th className="py-2 pr-3 font-semibold whitespace-nowrap text-center">
                         Nº Peça
                       </th>
+                      <th className="hidden sm:table-cell py-2 pr-4 font-semibold whitespace-nowrap">
+                        Código
+                        <span className="block text-[11px] font-normal">Infopoint</span>
+                      </th>
                       <th className="py-2 pr-4 font-semibold whitespace-nowrap">
                         Código de Fábrica
                       </th>
@@ -619,6 +624,16 @@ function EquipamentoConteudo() {
                               {numPeca}
                             </span>
                           </td>
+                          <td className="hidden sm:table-cell py-2.5 pr-4 font-mono text-xs font-semibold text-slate-800 whitespace-nowrap">
+                            {p.sku_infopoint ?? (
+                              <span
+                                className="text-slate-500"
+                                title="Peça não encontrada na Infopoint"
+                              >
+                                —
+                              </span>
+                            )}
+                          </td>
                           <td className="py-2.5 pr-4 whitespace-nowrap">
                             <button
                               onClick={() => adicionarAoOrcamento(p)}
@@ -627,7 +642,10 @@ function EquipamentoConteudo() {
                             >
                               {p.codigo_fabricante}
                             </button>
-                            {/* No celular as colunas de estoque e endereço ficariam fora da tela */}
+                            {/* No celular estas colunas ficariam fora da tela */}
+                            <div className="sm:hidden mt-1 text-xs font-semibold text-slate-700">
+                              Infopoint: {p.sku_infopoint ?? '—'}
+                            </div>
                             <div className={`sm:hidden mt-1 text-xs font-semibold ${corDoEstoque}`}>
                               Estoque matriz: {estoque ?? '—'}
                             </div>
