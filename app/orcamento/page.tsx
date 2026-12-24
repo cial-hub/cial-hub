@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   Phone,
+  MapPin,
   Printer,
   RotateCcw,
   Share2,
@@ -129,15 +130,29 @@ function LinhaItem({
               : 'Sem estoque no sistema para esta peça'}
           </div>
         </div>
-        {!bloqueado && aoRemover && (
-          <button
-            onClick={aoRemover}
-            aria-label={`Remover ${item.nome}`}
-            className="text-slate-400 hover:text-red-600 p-1"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        )}
+        <div className="flex items-start gap-3 shrink-0">
+          {/* Em destaque para achar a peça na prateleira. É o endereço da matriz na Infopoint */}
+          <div className="text-right">
+            <div className="text-xs text-slate-500">Endereço</div>
+            {item.pecas?.endereco_estoque ? (
+              <div className="flex items-center justify-end gap-1 text-xl font-bold text-orange-700 whitespace-nowrap">
+                <MapPin className="w-5 h-5 shrink-0" />
+                {item.pecas.endereco_estoque}
+              </div>
+            ) : (
+              <div className="text-sm text-slate-500">Sem endereço</div>
+            )}
+          </div>
+          {!bloqueado && aoRemover && (
+            <button
+              onClick={aoRemover}
+              aria-label={`Remover ${item.nome}`}
+              className="text-slate-400 hover:text-red-600 p-1"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -203,19 +218,6 @@ function LinhaItem({
             </select>
           </label>
         )}
-        {/* Em destaque para achar a peça na prateleira. É o endereço da matriz na Infopoint */}
-        <div className="text-xs font-medium text-slate-600">
-          Endereço (matriz)
-          <div
-            className={`mt-1 px-3 py-2 rounded-lg border text-sm ${
-              item.pecas?.endereco_estoque
-                ? 'bg-orange-50 border-orange-300 font-bold text-slate-900'
-                : 'bg-slate-50 border-slate-200 text-slate-600'
-            }`}
-          >
-            {item.pecas?.endereco_estoque ?? 'Sem endereço'}
-          </div>
-        </div>
         <div className="ml-auto text-right font-bold">
           {item.preco_unitario_cotado
             ? formatarMoeda(item.preco_unitario_cotado * quantidadeAtendida(item))
