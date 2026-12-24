@@ -4,6 +4,7 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, PackagePlus, RefreshCw } from 'lucide-react';
 import Logo from '@/components/Logo';
+import ArquivoDaFabrica from '@/components/pedidos/ArquivoDaFabrica';
 import LancarDoWhatsApp from '@/components/pedidos/LancarDoWhatsApp';
 import PecasParecidas from '@/components/pedidos/PecasParecidas';
 import RecorteDoDesenho from '@/components/pedidos/RecorteDoDesenho';
@@ -320,6 +321,11 @@ export default function PedidosDasFiliaisPage() {
                 </li>
               ))}
             </Secao>
+            <ArquivoDaFabrica
+              itens={vistos}
+              ocupado={ocupado}
+              aoPedir={(alvos) => resolver('comprar', alvos)}
+            />
             <Secao titulo="Lista de compra" vazio="Nada para comprar.">
               {compras.map((c) => (
                 <li key={c.codigo} className={LINHA}>
