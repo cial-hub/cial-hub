@@ -11,6 +11,7 @@ import LojaParceira from '@/components/series/LojaParceira';
 import FormularioDeSerie from '@/components/series/FormularioDeSerie';
 import Pendencias from '@/components/series/Pendencias';
 import TrocasDeChassi from '@/components/series/TrocaDeChassi';
+import CadastroDePessoas from '@/components/series/Pessoas';
 import RelatorioDeSeries from '@/components/series/RelatorioDeSeries';
 
 const ABAS = [
@@ -22,6 +23,7 @@ const ABAS = [
   'Relatório',
   'Trocas de chassi',
   'Pendências',
+  'Equipe',
 ] as const;
 
 export default function SeriesPage() {
@@ -82,6 +84,7 @@ export default function SeriesPage() {
         {aba === 'Relatório' && <RelatorioDeSeries />}
         {aba === 'Trocas de chassi' && <TrocasDeChassi />}
         {aba === 'Pendências' && <Pendencias />}
+        {aba === 'Equipe' && <CadastroDePessoas />}
       </div>
     </main>
   );

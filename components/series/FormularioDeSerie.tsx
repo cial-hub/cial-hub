@@ -24,6 +24,7 @@ import {
   buscarTrocas,
   textoPadrao,
 } from './comum';
+import { CampoQuem } from './Pessoas';
 import { COR_DA_TROCA } from './TrocaDeChassi';
 
 const CHAVE_QUEM = 'cial-series-quem';
@@ -695,16 +696,7 @@ export default function FormularioDeSerie({
 
       <section className={bloco}>
         <div className="grid sm:grid-cols-2 gap-4">
-          <label className={rotulo}>
-            Quem está registrando
-            <input
-              required
-              maxLength={60}
-              value={quem}
-              onChange={(e) => setQuem(e.target.value)}
-              className={CAMPO}
-            />
-          </label>
+          <CampoQuem rotulo="Quem está registrando" valor={quem} aoMudar={setQuem} />
           <label className={rotulo}>
             Observação (opcional)
             <input
