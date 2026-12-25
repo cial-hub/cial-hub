@@ -1,10 +1,11 @@
 'use client';
 
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
-import { FileUp } from 'lucide-react';
-import { BOTAO_CLARO, CAMPO, formatarData } from '@/components/oficina/comum';
+import { FileUp, Mic } from 'lucide-react';
+import { BOTAO, BOTAO_CLARO, CAMPO, formatarData } from '@/components/oficina/comum';
 import { lerNota, maquinasDaNota } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
+import { Ouvinte, criarOuvinte, escolherSerie, falar } from '@/lib/voz';
 import { Conferencia, buscarModelos, guardarNota } from './comum';
 
 // As séries da STIHL têm 9 números; antes disso a pessoa ainda está digitando
@@ -38,6 +39,22 @@ function explicar(c: Conferencia, modelo: string): { cor: string; texto: string 
   }
 }
 
+// Resposta curta para ouvir: as letras do modelo saem separadas, "F S 221"
+function paraFalar(c: Conferencia) {
+  const modelo = c.fontes[0]?.modelo.replace(/[A-Z]+/g, (letras) => letras.split('').join(' '));
+  if (c.resultado === 'NÃO ENCONTRADA') return 'Série não encontrada';
+  if (c.resultado === 'FONTES DIFERENTES') return 'Atenção, as notas têm modelos diferentes';
+  if (c.resultado === 'IDENTIFICADA') return modelo;
+  return `${c.resultado.toLowerCase()}. A série é de ${modelo}`;
+}
+
+const ERROS_DE_VOZ: Record<string, string> = {
+  'not-allowed': 'O microfone está bloqueado. Libere o microfone para este site no navegador.',
+  'service-not-allowed': 'O reconhecimento de voz está desligado neste aparelho.',
+  'audio-capture': 'Não achei um microfone neste aparelho.',
+  network: 'A voz precisa de internet. Confira a conexão e tente de novo.',
+};
+
 export default function ConferirSerie() {
   const [serie, setSerie] = useState('');
   const [modelo, setModelo] = useState('');
@@ -48,11 +65,60 @@ export default function ConferirSerie() {
   const [lendo, setLendo] = useState(false);
   const [lidas, setLidas] = useState<string[]>([]);
   const [tentativa, setTentativa] = useState(0);
+  const [temVoz, setTemVoz] = useState(false);
+  const [ouvindo, setOuvindo] = useState(false);
+  const [avisoDeVoz, setAvisoDeVoz] = useState('');
+  const ouvinte = useRef<Ouvinte | null>(null);
+  const responderFalando = useRef(false);
   const campoSerie = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     buscarModelos().then(setModelos);
+    setTemVoz(Boolean(criarOuvinte()));
+    return () => ouvinte.current?.abort();
   }, []);
+
+  function ouvir() {
+    if (ouvindo) {
+      ouvinte.current?.abort();
+      return;
+    }
+    const novo = criarOuvinte();
+    if (!novo) return;
+    ouvinte.current = novo;
+    setAvisoDeVoz('');
+    novo.onresult = (e) => {
+      const ouvida = escolherSerie(
+        Array.from(e.results[0]).map((o) => o.transcript),
+        SERIE_MINIMA
+      );
+      if (ouvida.length !== SERIE_MINIMA) {
+        setSerie(ouvida);
+        setAvisoDeVoz(
+          ouvida
+            ? `Ouvi ${ouvida.length} números, e a série tem ${SERIE_MINIMA}. Corrija ou fale de novo, um número por vez.`
+            : 'Não entendi os números. Fale um por vez, sem pausa longa.'
+        );
+        return;
+      }
+      responderFalando.current = true;
+      setSerie(ouvida);
+      setTentativa((t) => t + 1);
+      setAvisoDeVoz('Confira se o número que ouvi é igual ao da plaqueta.');
+    };
+    novo.onerror = ({ error }) => {
+      if (error !== 'aborted') {
+        setAvisoDeVoz(ERROS_DE_VOZ[error] ?? 'Não ouvi nada. Toque em Falar a série e tente de novo.');
+      }
+    };
+    novo.onend = () => setOuvindo(false);
+    try {
+      novo.start();
+      setOuvindo(true);
+    } catch {
+      setAvisoDeVoz('Não foi possível ligar o microfone. Tente de novo.');
+    }
+  }
 
   // Confere sozinho enquanto a pessoa digita ou o leitor de código de barras escreve
   useEffect(() => {
@@ -74,6 +140,8 @@ export default function ConferirSerie() {
       if (cancelado) return;
       setBuscando(false);
       setConferencia(error ? null : { dados: data as Conferencia, modelo: modelo.trim() });
+      if (!error && responderFalando.current) falar(paraFalar(data as Conferencia));
+      responderFalando.current = false;
       if (error) setErro('Não foi possível conferir. Confira a internet e tente de novo.');
     }, 250);
     return () => {
@@ -135,7 +203,10 @@ export default function ConferirSerie() {
               spellCheck={false}
               maxLength={40}
               value={serie}
-              onChange={(e) => setSerie(e.target.value)}
+              onChange={(e) => {
+                setSerie(e.target.value);
+                setAvisoDeVoz('');
+              }}
               className={`${CAMPO} !text-xl !font-bold tracking-wider`}
             />
           </label>
@@ -152,6 +223,24 @@ export default function ConferirSerie() {
             />
           </label>
         </div>
+        {temVoz && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              aria-pressed={ouvindo}
+              onClick={ouvir}
+              className={`${ouvindo ? BOTAO : BOTAO_CLARO} w-full sm:w-auto !text-base`}
+            >
+              <Mic className={`w-5 h-5 ${ouvindo ? 'animate-pulse' : ''}`} />
+              {ouvindo ? 'Ouvindo... fale os 9 números' : 'Falar a série'}
+            </button>
+            {avisoDeVoz && (
+              <p aria-live="polite" className="text-sm text-slate-700">
+                {avisoDeVoz}
+              </p>
+            )}
+          </div>
+        )}
         <button type="submit" className="sr-only">
           Conferir
         </button>
