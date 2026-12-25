@@ -8,6 +8,7 @@ import ConferirSerie from '@/components/series/ConferirSerie';
 import ConsultaDeSeries from '@/components/series/ConsultaDeSeries';
 import EntradaPorNota from '@/components/series/EntradaPorNota';
 import LojaParceira from '@/components/series/LojaParceira';
+import Painel from '@/components/series/Painel';
 import FormularioDeSerie from '@/components/series/FormularioDeSerie';
 import Pendencias from '@/components/series/Pendencias';
 import TrocasDeChassi from '@/components/series/TrocaDeChassi';
@@ -15,6 +16,7 @@ import CadastroDePessoas from '@/components/series/Pessoas';
 import RelatorioDeSeries from '@/components/series/RelatorioDeSeries';
 
 const ABAS = [
+  'Painel',
   'Conferir',
   'Registrar',
   'Entrada por nota',
@@ -31,7 +33,15 @@ export default function SeriesPage() {
   const [aba, setAba] = useState<(typeof ABAS)[number]>('Conferir');
   // No endereço só das séries não há catálogo de peças para voltar
   const [enderecoProprio, setEnderecoProprio] = useState(false);
-  useEffect(() => setEnderecoProprio(window.location.hostname.includes('serie')), []);
+  useEffect(() => {
+    setEnderecoProprio(window.location.hostname.includes('serie'));
+    // /series#painel abre direto no painel
+    if (window.location.hash === '#painel') setAba('Painel');
+  }, []);
+  function irPara(destino: (typeof ABAS)[number]) {
+    setAba(destino);
+    window.scrollTo(0, 0);
+  }
   // Cancelar: a tela volta em branco e nada é gravado
   function recomecar() {
     setTentativa((n) => n + 1);
@@ -76,6 +86,7 @@ export default function SeriesPage() {
             </button>
           ))}
         </div>
+        {aba === 'Painel' && <Painel irPara={irPara} />}
         {aba === 'Conferir' && <ConferirSerie />}
         {aba === 'Registrar' && <FormularioDeSerie key={tentativa} aoCancelar={recomecar} />}
         {aba === 'Entrada por nota' && <EntradaPorNota key={tentativa} aoCancelar={recomecar} />}
