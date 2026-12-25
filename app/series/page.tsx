@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import Logo from '@/components/Logo';
@@ -14,6 +14,9 @@ const ABAS = ['Conferir', 'Registrar', 'Entrada por nota', 'Consultar', 'Pendên
 
 export default function SeriesPage() {
   const [aba, setAba] = useState<(typeof ABAS)[number]>('Conferir');
+  // No endereço só das séries não há catálogo de peças para voltar
+  const [enderecoProprio, setEnderecoProprio] = useState(false);
+  useEffect(() => setEnderecoProprio(window.location.hostname.includes('serie')), []);
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 pb-16">
       <header className="bg-orange-600 text-white shadow-sm">
@@ -26,13 +29,15 @@ export default function SeriesPage() {
         </div>
       </header>
       <div className="max-w-5xl mx-auto px-4 py-6">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-orange-600 mb-5"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Voltar para o catálogo
-        </Link>
+        {!enderecoProprio && (
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-orange-600 mb-5"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Voltar para o catálogo
+          </Link>
+        )}
         <div className="flex flex-wrap gap-2 mb-5">
           {ABAS.map((a) => (
             <button

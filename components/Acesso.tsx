@@ -19,6 +19,7 @@ type Situacao = 'verificando' | 'fora' | 'dentro' | 'sem-permissao' | 'erro';
 // (pasta supabase/), que só respondem a usuários da tabela acesso_catalogo.
 export default function Acesso({ children }: { children: ReactNode }) {
   const caminho = usePathname();
+  const emSeries = caminho === '/series';
   const [situacao, setSituacao] = useState<Situacao>('verificando');
   const [usuarioId, setUsuarioId] = useState<string | null | undefined>(undefined);
   const [loja, setLoja] = useState<string | null>(null);
@@ -117,7 +118,9 @@ export default function Acesso({ children }: { children: ReactNode }) {
       <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="bg-orange-600 text-white px-6 py-5 flex items-center gap-3">
           <Logo />
-          <h1 className="text-lg font-bold tracking-tight">Catálogo de Peças</h1>
+          <h1 className="text-lg font-bold tracking-tight">
+            {emSeries ? 'Séries STIHL' : 'Catálogo de Peças'}
+          </h1>
         </div>
 
         <div className="p-6">
@@ -173,12 +176,14 @@ export default function Acesso({ children }: { children: ReactNode }) {
               >
                 Redefinir senha
               </Link>
-              <Link
-                href="/pedir-pecas"
-                className="block text-center text-sm font-semibold border-t border-slate-200 pt-4 text-orange-700 hover:text-orange-800"
-              >
-                Não tem senha? Peça peças por aqui
-              </Link>
+              {!emSeries && (
+                <Link
+                  href="/pedir-pecas"
+                  className="block text-center text-sm font-semibold border-t border-slate-200 pt-4 text-orange-700 hover:text-orange-800"
+                >
+                  Não tem senha? Peça peças por aqui
+                </Link>
+              )}
               <input type="hidden" name="username" autoComplete="username" value={usuario} />
             </form>
           )}
