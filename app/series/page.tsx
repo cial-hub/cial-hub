@@ -7,12 +7,22 @@ import Logo from '@/components/Logo';
 import ConferirSerie from '@/components/series/ConferirSerie';
 import ConsultaDeSeries from '@/components/series/ConsultaDeSeries';
 import EntradaPorNota from '@/components/series/EntradaPorNota';
+import LojaParceira from '@/components/series/LojaParceira';
 import FormularioDeSerie from '@/components/series/FormularioDeSerie';
 import Pendencias from '@/components/series/Pendencias';
 import TrocasDeChassi from '@/components/series/TrocaDeChassi';
 import RelatorioDeSeries from '@/components/series/RelatorioDeSeries';
 
-const ABAS = ['Conferir', 'Registrar', 'Entrada por nota', 'Consultar', 'Relatório', 'Trocas de chassi', 'Pendências'] as const;
+const ABAS = [
+  'Conferir',
+  'Registrar',
+  'Entrada por nota',
+  'Loja parceira',
+  'Consultar',
+  'Relatório',
+  'Trocas de chassi',
+  'Pendências',
+] as const;
 
 export default function SeriesPage() {
   const [tentativa, setTentativa] = useState(0);
@@ -67,6 +77,7 @@ export default function SeriesPage() {
         {aba === 'Conferir' && <ConferirSerie />}
         {aba === 'Registrar' && <FormularioDeSerie key={tentativa} aoCancelar={recomecar} />}
         {aba === 'Entrada por nota' && <EntradaPorNota key={tentativa} aoCancelar={recomecar} />}
+        {aba === 'Loja parceira' && <LojaParceira />}
         {aba === 'Consultar' && <ConsultaDeSeries />}
         {aba === 'Relatório' && <RelatorioDeSeries />}
         {aba === 'Trocas de chassi' && <TrocasDeChassi />}
