@@ -6,7 +6,8 @@ import { BOTAO, BOTAO_CLARO, CAMPO, formatarData } from '@/components/oficina/co
 import { lerNota, maquinasDaNota } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
 import { Ouvinte, criarOuvinte, escolherSerie, falar } from '@/lib/voz';
-import { Conferencia, buscarModelos, guardarNota } from './comum';
+import { Conferencia, buscarModelos, buscarTrocas, guardarNota } from './comum';
+import { COR_DA_TROCA } from './TrocaDeChassi';
 
 // As séries da STIHL têm 9 números; antes disso a pessoa ainda está digitando
 const SERIE_MINIMA = 9;
@@ -60,6 +61,7 @@ export default function ConferirSerie() {
   const [modelo, setModelo] = useState('');
   const [modelos, setModelos] = useState<string[]>([]);
   const [conferencia, setConferencia] = useState<{ dados: Conferencia; modelo: string } | null>(null);
+  const [plaqueta, setPlaqueta] = useState('');
   const [erro, setErro] = useState('');
   const [buscando, setBuscando] = useState(false);
   const [lendo, setLendo] = useState(false);
@@ -133,11 +135,12 @@ export default function ConferirSerie() {
     setBuscando(true);
     const espera = setTimeout(async () => {
       if (!supabase) return;
-      const { data, error } = await supabase.rpc('serie_conferir', {
-        p_serie: limpa,
-        p_modelo: modelo,
-      });
+      const [{ data, error }, trocas] = await Promise.all([
+        supabase.rpc('serie_conferir', { p_serie: limpa, p_modelo: modelo }),
+        buscarTrocas([limpa]),
+      ]);
       if (cancelado) return;
+      setPlaqueta(trocas[limpa]?.plaqueta ?? '');
       setBuscando(false);
       setConferencia(error ? null : { dados: data as Conferencia, modelo: modelo.trim() });
       if (!error && responderFalando.current) falar(paraFalar(data as Conferencia));
@@ -252,6 +255,12 @@ export default function ConferirSerie() {
       </form>
 
       {buscando && !conferencia && <p className="text-slate-500">Procurando a série...</p>}
+
+      {conferencia && plaqueta && (
+        <p role="alert" className={`rounded-xl border border-l-8 p-5 font-semibold ${COR_DA_TROCA}`}>
+          Troca de chassi: este é o número da nota. Na plaqueta da máquina está {plaqueta}.
+        </p>
+      )}
 
       {conferencia && resposta && (
         <div

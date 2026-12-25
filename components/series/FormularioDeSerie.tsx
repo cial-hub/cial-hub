@@ -20,14 +20,18 @@ import {
   buscarRegistros,
   mensagemDeErro,
   motivoDeRepetida,
+  Trocas,
+  buscarTrocas,
   textoPadrao,
 } from './comum';
+import { COR_DA_TROCA } from './TrocaDeChassi';
 
 const CHAVE_QUEM = 'cial-series-quem';
 const rotulo = 'block text-sm font-medium text-slate-700';
 const bloco = 'bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4';
 
 interface Resultado {
+  troca: boolean;
   status: Status;
   observacao: string;
   texto: string;
@@ -67,6 +71,8 @@ export default function FormularioDeSerie({
   const [item, setItem] = useState(-1);
   const [maquinas, setMaquinas] = useState<MaquinaNaNota[]>([]);
   const [registros, setRegistros] = useState<Record<string, Registro>>({});
+  const [trocas, setTrocas] = useState<Trocas>({});
+  const [troca, setTroca] = useState(false);
   const [avisoDaNota, setAvisoDaNota] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
@@ -85,6 +91,11 @@ export default function FormularioDeSerie({
   const serieLimpa = serie.replace(/\s/g, '').toUpperCase();
   const repetida = motivoDeRepetida(registros[serieLimpa], operacao, corrigir?.id);
 
+  // A plaqueta tem um número e a fonte outro: só vale se a pessoa confirmar a troca de chassi
+  const fonteLimpa = serieFonte.replace(/\s/g, '').toUpperCase();
+  const difere = Boolean(fonte && fonteLimpa) && serieLimpa.length >= 9 && fonteLimpa !== serieLimpa;
+  const trocaConhecida = difere && trocas[fonteLimpa]?.plaqueta.toUpperCase() === serieLimpa;
+
   // Uma série não pode ser registrada duas vezes: avisa antes de enviar
   useEffect(() => {
     if (serieLimpa.length < 5) return;
@@ -100,13 +111,20 @@ export default function FormularioDeSerie({
   }, [serieLimpa]);
 
   // Série e modelo vêm da nota; a pessoa confere na plaqueta e marca a caixa
-  function usarMaquina(m: MaquinaNaNota) {
-    setSerie(m.serie);
+  function usarMaquina(m: MaquinaNaNota, conhecidas = trocas, qual = operacao) {
+    // Entrou com outro chassi: na saída a máquina é a da plaqueta
+    const plaqueta = qual === 'Entrada' ? undefined : conhecidas[m.serie]?.plaqueta;
+    setTroca(false);
+    setSerie(plaqueta ?? m.serie);
     setModelo(m.modelo);
     setLeituraOk(false);
     setFonte('nota_fiscal');
     setSerieFonte(m.serie);
     setModeloFonte(m.modelo);
+    if (plaqueta) {
+      setAvisoDaNota(`A nota traz ${m.serie}, e esta máquina entrou com a plaqueta ${plaqueta}.`);
+      return;
+    }
     setAvisoDaNota(
       m.modelo
         ? `Preenchi a série ${m.serie} e o modelo ${m.modelo} pela nota. Confira na plaqueta.`
@@ -117,9 +135,15 @@ export default function FormularioDeSerie({
   function aoDigitarSerie(valor: string) {
     setSerie(valor);
     setLeituraOk(false);
+    setTroca(false);
     if (nota && maquinas.length > 1) {
       const limpa = valor.replace(/\s/g, '');
       const achada = maquinas.find((m) => m.serie === limpa);
+      // Corrigindo o número de uma máquina da nota: a fonte continua sendo a mesma máquina
+      if (!achada && fonte && serieFonte) {
+        setAvisoDaNota('');
+        return;
+      }
       setFonte(achada ? 'nota_fiscal' : '');
       setSerieFonte(achada?.serie ?? '');
       setModeloFonte(achada?.modelo ?? '');
@@ -206,8 +230,7 @@ export default function FormularioDeSerie({
       else setAvisoDaNota('Não achei número de série nesta nota. Digite o da plaqueta.');
       return;
     }
-    const achados = await buscarRegistros(lista.map((m) => m.serie));
-    setRegistros((r) => ({ ...r, ...achados }));
+    const { achados, conhecidas } = await consultarNota(lista);
     // Quem já digitou a série da plaqueta fica com ela, e a nota serve para comparar
     if (digitada) {
       const igual = lista.find((m) => m.serie === serieLimpa);
@@ -222,17 +245,36 @@ export default function FormularioDeSerie({
       );
       return;
     }
-    usarProxima(lista, achados, qual);
+    usarProxima(lista, achados, qual, conhecidas, lida.chave);
+  }
+
+  async function consultarNota(lista: MaquinaNaNota[]) {
+    const series = lista.map((m) => m.serie);
+    const conhecidas = await buscarTrocas(series);
+    const achados = await buscarRegistros([
+      ...series,
+      ...Object.values(conhecidas).map((t) => t.plaqueta),
+    ]);
+    setTrocas(conhecidas);
+    setRegistros((r) => ({ ...r, ...achados }));
+    return { achados, conhecidas };
   }
 
   // A primeira da nota que ainda não foi registrada
   function usarProxima(
     lista: MaquinaNaNota[],
     achados: Record<string, Registro>,
-    qual: Operacao
+    qual: Operacao,
+    conhecidas: Trocas,
+    chaveDaNota: string
   ) {
-    const livre = lista.find((m) => !motivoDeRepetida(achados[m.serie], qual));
-    if (livre) usarMaquina(livre);
+    const livre = lista.find((m) => {
+      const t = conhecidas[m.serie];
+      if (qual === 'Entrada' && t?.entrada && t.chave === chaveDaNota) return false;
+      const daPlaqueta = qual === 'Entrada' ? undefined : t?.plaqueta;
+      return !motivoDeRepetida(achados[daPlaqueta ?? m.serie], qual);
+    });
+    if (livre) usarMaquina(livre, conhecidas, qual);
     else setAvisoDaNota('Todas as séries desta nota já foram registradas.');
   }
 
@@ -271,12 +313,14 @@ export default function FormularioDeSerie({
       p_observacao: observacao,
       p_quem: quem,
       p_corrigir: corrigir?.id ?? null,
+      p_troca: difere && (troca || trocaConhecida),
     });
     setSalvando(false);
     if (error) return setErro(mensagemDeErro(error));
     setCopiado(false);
     setResultado({
       status: r.status,
+      troca: r.troca,
       observacao: r.observacao,
       texto: textoPadrao({
         status: r.status,
@@ -292,26 +336,36 @@ export default function FormularioDeSerie({
 
   // Mantém operação, unidade e nota: a mesma NF costuma ter várias máquinas
   async function proxima() {
+    // Consulta antes de abrir o formulário, para não apagar o que a pessoa já começou a digitar
+    setSalvando(true);
+    const consulta = maquinas.length ? await consultarNota(maquinas) : null;
+    setSalvando(false);
     setResultado(null);
     setSerie('');
     setModelo('');
     setLeituraOk(false);
+    setTroca(false);
     setFonte('');
     setSerieFonte('');
     setModeloFonte('');
     setObservacao('');
     setItem(-1);
     setAvisoDaNota('');
-    if (maquinas.length) {
-      const achados = await buscarRegistros(maquinas.map((m) => m.serie));
-      setRegistros(achados);
-      usarProxima(maquinas, achados, operacao);
+    if (consulta) {
+      usarProxima(maquinas, consulta.achados, operacao, consulta.conhecidas, nota?.chave ?? '');
     }
   }
 
   if (resultado) {
     return (
       <section className="max-w-2xl space-y-4">
+        {resultado.troca && (
+          <p className={`rounded-xl border-l-8 border p-4 font-semibold ${COR_DA_TROCA}`}>
+            {resultado.status === 'APROVADO'
+              ? 'Troca de chassi registrada. Ela aparece na aba Trocas de chassi.'
+              : 'Troca de chassi ainda não aprovada. Resolva a pendência abaixo.'}
+          </p>
+        )}
         <div role="status" className={`rounded-xl border-l-8 border p-5 ${CORES[resultado.status]}`}>
           <h2 className="text-2xl font-bold">{resultado.status}</h2>
           <pre className="mt-3 whitespace-pre-wrap font-sans text-base">
@@ -324,7 +378,7 @@ export default function FormularioDeSerie({
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={corrigir ? aoTerminar : proxima} className={BOTAO}>
+          <button type="button" disabled={salvando} onClick={corrigir ? aoTerminar : proxima} className={BOTAO}>
             {corrigir ? 'Voltar para as pendências' : 'Registrar outra máquina'}
           </button>
           <button
@@ -437,6 +491,27 @@ export default function FormularioDeSerie({
             Número repetido: a série {serieLimpa} {repetida}.
           </p>
         )}
+        {difere && (
+          <div className={`rounded-lg border border-l-8 p-3 space-y-2 ${COR_DA_TROCA}`}>
+            <p className="font-semibold">
+              Na nota: <span className="tracking-wider line-through">{fonteLimpa}</span> • Na plaqueta:{' '}
+              <span className="tracking-wider">{serieLimpa}</span>
+            </p>
+            {trocaConhecida ? (
+              <p className="text-sm">Troca de chassi já registrada na entrada desta máquina.</p>
+            ) : (
+              <label className="flex items-start gap-3 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={troca}
+                  onChange={(e) => setTroca(e.target.checked)}
+                  className="mt-0.5 w-5 h-5 accent-fuchsia-700"
+                />
+                Registrar como troca de chassi: é a máquina desta nota, com outro número na plaqueta
+              </label>
+            )}
+          </div>
+        )}
         {duvidosa && (
           <p className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
             A série tem letra que se confunde com número (O e 0, I e 1, S e 5, B e 8). Confira na
@@ -491,7 +566,7 @@ export default function FormularioDeSerie({
           <label className={rotulo}>
             Máquinas com série nesta nota ({maquinas.length})
             <select
-              value={maquinas.some((m) => m.serie === serieLimpa) ? serieLimpa : ''}
+              value={maquinas.find((m) => m.serie === serieLimpa || m.serie === fonteLimpa)?.serie ?? ''}
               onChange={(e) => {
                 const m = maquinas.find((x) => x.serie === e.target.value);
                 if (m) usarMaquina(m);
