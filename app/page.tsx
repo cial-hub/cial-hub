@@ -6,7 +6,7 @@ import CatalogoDeMaquinas from '@/components/CatalogoDeMaquinas';
 import Logo from '@/components/Logo';
 import { Maquina } from '@/lib/catalogo';
 import { supabase } from '@/lib/supabase';
-import { Wrench, Phone, Layers, ClipboardList, PackagePlus } from 'lucide-react';
+import { Wrench, Phone, Layers, ClipboardList, PackagePlus, ScanBarcode } from 'lucide-react';
 
 export default function Home() {
   const [equipamentos, setEquipamentos] = useState<Maquina[]>([]);
@@ -66,6 +66,13 @@ export default function Home() {
             >
               <PackagePlus className="w-4 h-4" />
               Pedidos de peças
+            </Link>
+            <Link
+              href="/series"
+              className="inline-flex items-center justify-center gap-2 bg-orange-700 hover:bg-orange-800 text-white font-semibold px-4 py-2 rounded-lg text-sm transition"
+            >
+              <ScanBarcode className="w-4 h-4" />
+              Séries STIHL
             </Link>
             <a
               href="https://wa.me/5561996539692"

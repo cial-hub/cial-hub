@@ -1,0 +1,95 @@
+export type Operacao = 'Saldo inicial' | 'Entrada' | 'Transferência' | 'Saída';
+export type Status = 'APROVADO' | 'DIVERGÊNCIA' | 'PENDENTE DE DADOS';
+
+export const OPERACOES: { valor: Operacao; ajuda: string }[] = [
+  { valor: 'Entrada', ajuda: 'Compra ou devolução' },
+  { valor: 'Saída', ajuda: 'Venda, entrega ou garantia' },
+  { valor: 'Transferência', ajuda: 'Entre filiais' },
+  { valor: 'Saldo inicial', ajuda: 'Máquina que já estava na loja' },
+];
+
+export const FONTES = [
+  { valor: 'nota_fiscal', texto: 'Nota fiscal' },
+  { valor: 'etiqueta_caixa', texto: 'Etiqueta da caixa' },
+  { valor: 'consulta_stihl', texto: 'Consulta na STIHL' },
+  { valor: 'planilha', texto: 'Planilha' },
+  { valor: 'foto', texto: 'Foto' },
+  { valor: 'manual', texto: 'Conferência manual' },
+];
+
+export const nomeDaFonte = (valor: string | null) =>
+  FONTES.find((f) => f.valor === valor)?.texto ?? 'Não informada';
+
+export interface Maquina {
+  id: string;
+  modelo: string;
+  serie: string;
+  situacao: 'aguardando' | 'em_estoque' | 'saiu';
+  unidade: string | null;
+  modelo_confirmado: boolean;
+}
+
+export interface Movimentacao {
+  id: string;
+  operacao: Operacao;
+  unidade_origem: string | null;
+  unidade_destino: string | null;
+  nf_numero: string | null;
+  nf_chave: string | null;
+  data_movimento: string;
+  status: Status;
+  observacao: string | null;
+  modelo_lido: string | null;
+  serie_fonte: string | null;
+  modelo_fonte: string | null;
+  origem_dado: string | null;
+  quem: string | null;
+  descartado_em: string | null;
+  serie_maquinas: { serie: string; modelo: string } | null;
+}
+
+export const COLUNAS_MAQUINA = 'id, modelo, serie, situacao, unidade, modelo_confirmado';
+export const COLUNAS_MOVIMENTACAO =
+  'id, operacao, unidade_origem, unidade_destino, nf_numero, nf_chave, data_movimento, status, observacao, ' +
+  'modelo_lido, serie_fonte, modelo_fonte, origem_dado, quem, descartado_em, serie_maquinas(serie, modelo)';
+
+export function descreverSituacao(m: Maquina) {
+  if (m.situacao === 'em_estoque') return `Em estoque em ${m.unidade}`;
+  return m.situacao === 'saiu' ? 'Já saiu do estoque' : 'Ainda sem movimentação aprovada';
+}
+
+export const CORES: Record<Status, string> = {
+  APROVADO: 'bg-emerald-50 border-emerald-600 text-emerald-900',
+  DIVERGÊNCIA: 'bg-red-50 border-red-600 text-red-900',
+  'PENDENTE DE DADOS': 'bg-amber-50 border-amber-500 text-amber-900',
+};
+
+export const descreverUnidade = (m: { unidade_origem: string | null; unidade_destino: string | null }) =>
+  [m.unidade_origem, m.unidade_destino].filter(Boolean).join(' para ');
+
+// Formato combinado para copiar para o Infopoint ou o WhatsApp
+export function textoPadrao(r: {
+  status: string;
+  operacao: string;
+  unidade: string;
+  nf: string | null;
+  modelo: string;
+  serie: string;
+  observacao: string | null;
+}) {
+  return [
+    `Status: ${r.status}`,
+    `Operação: ${r.operacao}`,
+    `Unidade: ${r.unidade}`,
+    `NF: ${r.nf || 'Não informada'}`,
+    `Marca / Modelo: STIHL ${r.modelo}`,
+    `Série / Chassi: ${r.serie}`,
+    `Observação: ${r.observacao ?? ''}`,
+  ].join('\n');
+}
+
+// A função do banco explica em português o que falta (código P0001)
+export const mensagemDeErro = (erro: { code?: string; message: string }) =>
+  erro.code === 'P0001'
+    ? erro.message
+    : 'Não foi possível salvar. Confira a internet e tente de novo.';
