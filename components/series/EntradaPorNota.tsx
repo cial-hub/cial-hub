@@ -6,7 +6,7 @@ import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje } from '@/components/oficina/comum
 import { lojaDoCnpj, useLoja } from '@/lib/lojas';
 import { MaquinaNaNota, NotaLida, lerNota, maquinasDaNota } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
-import { Maquina, descreverSituacao, mensagemDeErro } from './comum';
+import { Maquina, buscarModelos, descreverSituacao, guardarNota, mensagemDeErro } from './comum';
 
 const CHAVE_QUEM = 'cial-series-quem';
 
@@ -27,12 +27,7 @@ export default function EntradaPorNota() {
 
   useEffect(() => {
     setQuem(localStorage.getItem(CHAVE_QUEM) ?? '');
-    supabase
-      ?.from('equipamentos')
-      .select('modelo')
-      .ilike('marca', 'stihl%')
-      .eq('ativo', true)
-      .then(({ data: lista }) => setModelos((lista ?? []).map((m) => m.modelo.trim())));
+    buscarModelos().then(setModelos);
   }, []);
 
   const destino = nota ? lojaDoCnpj(nota.destinatario) : null;
@@ -57,6 +52,8 @@ export default function EntradaPorNota() {
     }
     const lista = maquinasDaNota(lida, modelos);
     if (!lista.length) return setErro('Não achei números de série nesta nota. Use a aba Registrar.');
+    // Fica disponível na aba Conferir. Se falhar, a entrada continua valendo.
+    await guardarNota(lida, lista);
     const { data: existentes, error } = await supabase
       .from('serie_maquinas')
       .select('id, modelo, serie, situacao, unidade, modelo_confirmado')

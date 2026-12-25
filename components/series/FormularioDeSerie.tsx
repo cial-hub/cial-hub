@@ -4,7 +4,7 @@ import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Copy, FileUp } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje, mesmoTexto } from '@/components/oficina/comum';
 import { LOJAS, lojaDoCnpj, useLoja } from '@/lib/lojas';
-import { NotaLida, acharModelo, lerNota, temSerie } from '@/lib/nfe';
+import { NotaLida, acharModelo, lerNota, modeloDoItem, temSerie } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
 import {
   CORES,
@@ -12,7 +12,9 @@ import {
   Movimentacao,
   OPERACOES,
   Operacao,
+  Conferencia,
   Status,
+  buscarModelos,
   mensagemDeErro,
   textoPadrao,
 } from './comum';
@@ -65,13 +67,7 @@ export default function FormularioDeSerie({
 
   useEffect(() => {
     setQuem(localStorage.getItem(CHAVE_QUEM) ?? '');
-    supabase
-      ?.from('equipamentos')
-      .select('modelo')
-      .ilike('marca', 'stihl%')
-      .eq('ativo', true)
-      .order('modelo')
-      .then(({ data: lista }) => setModelos((lista ?? []).map((m) => m.modelo.trim())));
+    buscarModelos().then(setModelos);
   }, []);
 
   const foraDoCatalogo =
@@ -94,6 +90,28 @@ export default function FormularioDeSerie({
           : `A nota lista ${nota.numeradas.length} séries. Digite a série da plaqueta para procurar.`
     );
   }, [nota, serie]);
+
+  // Sem nota aberta, procura a série nas notas já lidas (aba Conferir)
+  useEffect(() => {
+    if (nota || corrigir || serie.trim().length < 5) return;
+    let cancelado = false;
+    const espera = setTimeout(async () => {
+      if (!supabase) return;
+      const { data: c } = await supabase.rpc('serie_conferir', { p_serie: serie });
+      const achada = c as Conferencia | null;
+      if (cancelado || achada?.resultado !== 'IDENTIFICADA' || achada.fontes[0].ordem > 2) return;
+      setFonte('nota_fiscal');
+      setSerieFonte(achada.serie);
+      setModeloFonte(achada.fontes[0].modelo);
+      setAvisoDaNota(
+        `Esta série está na NF ${achada.fontes[0].nf_numero} como ${achada.fontes[0].modelo}.`
+      );
+    }, 400);
+    return () => {
+      cancelado = true;
+      clearTimeout(espera);
+    };
+  }, [nota, corrigir, serie]);
 
   const lojaDaNota = nota && (lojaDoCnpj(nota.emitente) ?? lojaDoCnpj(nota.destinatario));
 
@@ -130,7 +148,7 @@ export default function FormularioDeSerie({
   // Só preenche o que está escrito na nota, mesmo que seja diferente da plaqueta
   function escolherItem(lida: NotaLida, indice: number) {
     const escolhido = lida.itens[indice];
-    const achado = acharModelo(escolhido.descricao, modelos);
+    const achado = modeloDoItem(escolhido.descricao, modelos);
     const naNota =
       temSerie(escolhido.texto, serie) ||
       (lida.itens.length === 1 && temSerie(lida.complemento, serie));
@@ -314,6 +332,12 @@ export default function FormularioDeSerie({
               onChange={(e) => {
                 setSerie(e.target.value);
                 setLeituraOk(false);
+                if (!nota && !corrigir && avisoDaNota) {
+                  setFonte('');
+                  setSerieFonte('');
+                  setModeloFonte('');
+                  setAvisoDaNota('');
+                }
               }}
               className={`${CAMPO} !text-xl !font-bold tracking-wider`}
             />
