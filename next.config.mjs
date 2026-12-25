@@ -5,7 +5,16 @@ const nextConfig = {
   },
   // Endereço antigo da página do cliente, já divulgado; mantém o ?id=
   async redirects() {
-    return [{ source: '/pedido', destination: '/solicitar-orcamento', permanent: false }];
+    return [
+      { source: '/pedido', destination: '/solicitar-orcamento', permanent: false },
+      // Endereço próprio das séries (ex.: cial-series.vercel.app): abre direto nelas
+      {
+        source: '/',
+        has: [{ type: 'host', value: '.*serie.*' }],
+        destination: '/series',
+        permanent: false,
+      },
+    ];
   },
 };
 
