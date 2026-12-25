@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { NotaLida } from './nfe';
 
 // Cada loja tem um usuário no Supabase, com a sua senha. Várias pessoas podem usar ao
 // mesmo tempo; cada aparelho tem a sua própria sessão. O nome é o mesmo gravado no banco
@@ -30,3 +31,17 @@ const LOJA_DO_CNPJ: Record<string, string> = {
 };
 
 export const lojaDoCnpj = (cnpj: string): string | null => LOJA_DO_CNPJ[cnpj] ?? null;
+
+// A empresa da CIAL na nota e o que a nota é para ela. Na compra ela é quem recebe; na venda,
+// quem emite. Nota de entrada emitida pela própria loja é devolução do cliente.
+export function empresaDaNota(nota: NotaLida) {
+  const de = lojaDoCnpj(nota.emitente);
+  const para = lojaDoCnpj(nota.destinatario);
+  const empresa = de ?? para;
+  if (!empresa) return null;
+  if (de && para && de !== para) {
+    return { operacao: 'Transferência' as const, empresa: de, destino: para };
+  }
+  const entra = de ? nota.deEntrada : true;
+  return { operacao: entra ? ('Entrada' as const) : ('Saída' as const), empresa, destino: '' };
+}

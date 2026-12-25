@@ -11,9 +11,18 @@ export interface MaquinaNaNota {
   modelo: string;
 }
 
+// Série no final da nota, com o texto que vem antes e depois dela
+export interface SerieAvulsa {
+  serie: string;
+  antes: string;
+  depois: string;
+}
+
 export interface NotaLida {
   emitente: string;
   destinatario: string;
+  // Nota de entrada emitida pela própria empresa, como na devolução de um cliente
+  deEntrada: boolean;
   // Notas da STIHL: séries por modelo nas informações complementares
   numeradas: MaquinaNaNota[];
   numero: string;
@@ -22,7 +31,7 @@ export interface NotaLida {
   itens: ItemDaNota[];
   complemento: string;
   // Séries citadas no final da nota sem dizer o modelo
-  avulsas: string[];
+  avulsas: SerieAvulsa[];
   repetidas: string[];
 }
 
@@ -35,11 +44,16 @@ const seriesDoItem = (detalhe: string) =>
 
 // No final da nota há pedidos, telefones e outros números: só vale o que vem depois de "série",
 // "chassi" ou "lote"
-function seriesDoComplemento(complemento: string) {
-  const listas = complemento.matchAll(
+function seriesDoComplemento(complemento: string): SerieAvulsa[] {
+  const listas = Array.from(complemento.matchAll(
     /(?:s[ée]ries?|chassis?|lotes?|\bs\/n|\bn\/s)(?:\s+n[ºo°.]*)?[\s:.=#-]*(\d{9}(?:(?:\s*[,;/|]\s*|\s+e\s+|\s+)\d{9})*)(?!\d)/gi
-  );
-  return Array.from(listas).flatMap((l) => l[1].match(/\d{9}/g) ?? []);
+  ));
+  const fim = (n: number) => (listas[n].index ?? 0) + listas[n][0].length;
+  return listas.flatMap((l, n) => {
+    const antes = complemento.slice(n ? fim(n - 1) : 0, l.index);
+    const depois = complemento.slice(fim(n), listas[n + 1]?.index);
+    return semRepetir(l[1].match(/\d{9}/g) ?? []).map((serie) => ({ serie, antes, depois }));
+  });
 }
 
 // A STIHL escreve "4147 012 2307*FS 161*300000001 300000002 4147 012 2309*FS 221*..."
@@ -85,12 +99,13 @@ export function lerNota(xml: string): NotaLida | null {
   return {
     emitente: cnpj('emit'),
     destinatario: cnpj('dest'),
+    deEntrada: texto(inf, 'tpNF') === '0',
     numeradas,
     numero: texto(inf, 'nNF'),
     chave: (inf.getAttribute('Id') ?? '').replace(/\D/g, ''),
     data: (texto(inf, 'dhEmi') || texto(inf, 'dEmi')).slice(0, 10),
     itens,
-    avulsas: semRepetir(seriesDoComplemento(complemento)),
+    avulsas: seriesDoComplemento(complemento),
     repetidas: semRepetir(repetidas),
     complemento,
   };
@@ -135,7 +150,25 @@ export function maquinasDaNota(nota: NotaLida, modelos: string[]): MaquinaNaNota
   nota.numeradas.forEach((m) => juntar(m.serie, m.modelo));
   itens.forEach((i) => i.series.forEach((serie) => juntar(serie, i.modelo)));
   if (itens.length) {
-    nota.avulsas.forEach((serie) => juntar(serie, semSerie.length === 1 ? semSerie[0] : ''));
+    // "MS 170 Série: 300000001" ou "Série: 300000001 MS 170". Só vale um modelo que esteja nos
+    // itens, e só quando a nota inteira escreve do mesmo jeito: na dúvida, fica vazio.
+    const daNota = semRepetir(itens.map((i) => i.modelo));
+    const citado = (texto: string) => {
+      const achados = daNota.filter((m) => acharModelo(texto, [m]));
+      return achados.length === 1 ? achados[0] : '';
+    };
+    const todosAntes = nota.avulsas.every((a) => citado(a.antes));
+    const todosDepois = nota.avulsas.every((a) => citado(a.depois));
+    nota.avulsas.forEach((a) =>
+      juntar(
+        a.serie,
+        todosAntes !== todosDepois
+          ? citado(todosAntes ? a.antes : a.depois)
+          : semSerie.length === 1
+            ? semSerie[0]
+            : ''
+      )
+    );
   }
   // A mesma série em itens de modelos diferentes: a nota está errada, quem decide é a plaqueta
   itens.forEach((i) =>

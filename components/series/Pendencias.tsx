@@ -30,10 +30,10 @@ export default function Pendencias() {
       .select(COLUNAS_MOVIMENTACAO)
       .neq('status', 'APROVADO')
       .is('descartado_em', null);
-    // Quem corrige é a loja que registrou: a origem ou, sem origem, o destino
+    // Corrige a empresa do registro (a origem ou, sem origem, o destino) ou a loja que registrou
     if (loja) {
       consulta = consulta.or(
-        `unidade_origem.eq."${loja}",and(unidade_origem.is.null,unidade_destino.eq."${loja}")`
+        `loja_login.eq."${loja}",unidade_origem.eq."${loja}",and(unidade_origem.is.null,unidade_destino.eq."${loja}")`
       );
     }
     const { data, error } = await consulta

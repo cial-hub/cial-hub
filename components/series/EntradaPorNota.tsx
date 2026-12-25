@@ -3,7 +3,7 @@
 import { ChangeEvent, useEffect, useState } from 'react';
 import { FileUp } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje } from '@/components/oficina/comum';
-import { lojaDoCnpj, useLoja } from '@/lib/lojas';
+import { lojaDoCnpj } from '@/lib/lojas';
 import { MaquinaNaNota, NotaLida, lerNota, maquinasDaNota } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
 import { Maquina, avisoDeRepetidas, buscarModelos, descreverSituacao, guardarNota, mensagemDeErro } from './comum';
@@ -13,7 +13,6 @@ const CHAVE_QUEM = 'cial-series-quem';
 // Compra com várias máquinas: marca-se cada série conferida na plaqueta e registra tudo de uma vez.
 // Cada máquina passa pela mesma conferência do banco que o registro avulso.
 export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void }) {
-  const loja = useLoja();
   const [modelos, setModelos] = useState<string[]>([]);
   const [nota, setNota] = useState<NotaLida | null>(null);
   const [maquinas, setMaquinas] = useState<MaquinaNaNota[]>([]);
@@ -48,9 +47,6 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
       return setErro('Esta nota foi emitida pela CIAL. Use a aba Registrar para saída ou transferência.');
     }
     if (!para) return setErro('O destinatário desta nota não é uma loja da CIAL.');
-    if (loja && loja !== para) {
-      return setErro(`Esta nota é da loja ${para}. Entre com a senha dela para registrar.`);
-    }
     const todas = maquinasDaNota(lida, modelos);
     const lista = todas.filter((m) => m.modelo);
     setSemModelo(todas.filter((m) => !m.modelo).map((m) => m.serie));
