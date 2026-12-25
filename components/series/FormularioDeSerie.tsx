@@ -3,7 +3,7 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Copy, FileUp } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje, mesmoTexto } from '@/components/oficina/comum';
-import { LOJAS, empresaDaNota, useLoja } from '@/lib/lojas';
+import { LOJAS, empresaDaNota, lojaDoCnpj, useLoja } from '@/lib/lojas';
 import { MaquinaNaNota, NotaLida, lerNota, maquinasDaNota, modeloDoItem } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
 import {
@@ -25,6 +25,7 @@ import {
   textoPadrao,
 } from './comum';
 import { CampoQuem } from './Pessoas';
+import { CaixaDeRepetidas, ondeJaEsta } from './Repetidas';
 import { COR_DA_TROCA } from './TrocaDeChassi';
 
 const CHAVE_QUEM = 'cial-series-quem';
@@ -186,6 +187,22 @@ export default function FormularioDeSerie({
   }, [nota, corrigir, serie]);
 
   const daNota = nota && empresaDaNota(nota);
+
+  // Séries desta nota que já foram lançadas. Na compra, a máquina que já saiu também conta.
+  const compra = nota && operacao === 'Entrada' && !lojaDoCnpj(nota.emitente);
+  const jaLancadas = maquinas.flatMap((m) => {
+    const t = trocas[m.serie];
+    const onde =
+      operacao === 'Entrada' && t?.entrada && t.chave === nota?.chave
+        ? `Entrou com troca de chassi: plaqueta ${t.plaqueta}`
+        : (compra && ondeJaEsta(registros[m.serie])) ||
+          motivoDeRepetida(
+            registros[(operacao !== 'Entrada' && t?.plaqueta) || m.serie],
+            operacao,
+            corrigir?.id
+          );
+    return onde ? [{ ...m, onde }] : [];
+  });
 
   async function abrirNota(e: ChangeEvent<HTMLInputElement>) {
     const arquivo = e.target.files?.[0];
@@ -594,6 +611,12 @@ export default function FormularioDeSerie({
             {avisoDeRepetidas(nota)}
           </p>
         )}
+        <CaixaDeRepetidas
+          titulo={`${jaLancadas.length} de ${maquinas.length} ${
+            maquinas.length === 1 ? 'série desta nota já foi lançada' : 'séries desta nota já foram lançadas'
+          }`}
+          lista={jaLancadas}
+        />
         {daNota && (
           <p role="status" className="text-sm font-semibold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-lg p-3">
             Nota da empresa {daNota.empresa}

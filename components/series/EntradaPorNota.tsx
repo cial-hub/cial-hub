@@ -7,17 +7,16 @@ import { lojaDoCnpj } from '@/lib/lojas';
 import { MaquinaNaNota, NotaLida, lerNota, maquinasDaNota } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
 import {
-  Maquina,
   Registro,
   avisoDeRepetidas,
   buscarModelos,
   buscarRegistros,
   buscarTrocas,
-  descreverSituacao,
   guardarNota,
   mensagemDeErro,
 } from './comum';
 import { CampoQuem } from './Pessoas';
+import { CaixaDeRepetidas, consultarRegistros, ondeJaEsta } from './Repetidas';
 import { COR_DA_TROCA } from './TrocaDeChassi';
 
 const CHAVE_QUEM = 'cial-series-quem';
@@ -71,18 +70,15 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
     if (!lista.length) return setErro('Não achei números de série nesta nota. Use a aba Registrar.');
     // Fica disponível na aba Conferir. Se falhar, a entrada continua valendo.
     await guardarNota(lida, lista);
-    const { data: existentes, error } = await supabase
-      .from('serie_maquinas')
-      .select('id, modelo, serie, situacao, unidade, modelo_confirmado')
-      .in('serie', lista.map((m) => m.serie))
-      .eq('situacao', 'em_estoque')
-      .returns<Maquina[]>();
-    if (error) return setErro('Não foi possível consultar o estoque. Confira a internet e tente de novo.');
+    const existentes = await consultarRegistros(lista.map((m) => m.serie));
+    if (!existentes) return setErro('Não foi possível consultar o estoque. Confira a internet e tente de novo.');
     const trocadas = Object.entries(await buscarTrocas(lista.map((m) => m.serie))).filter(
       ([, t]) => t.entrada && t.chave === lida.chave
     );
     const jaEntraram = Object.fromEntries([
-      ...existentes.map((m) => [m.serie, descreverSituacao(m)]),
+      ...lista
+        .map((m) => [m.serie, ondeJaEsta(existentes[m.serie])])
+        .filter(([, onde]) => onde),
       ...trocadas.map(([serie, t]) => [serie, `Entrou com troca de chassi: plaqueta ${t.plaqueta}`]),
     ]);
     setJaRegistradas(jaEntraram);
@@ -167,6 +163,9 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
   const problemas = comPlaqueta.filter((serie) => problemaDaTroca(serie));
   const aRegistrar = livres.filter((serie) => marcadas.includes(serie) || naPlaqueta[serie]);
 
+  const repetidas = maquinas
+    .filter((m) => jaRegistradas[m.serie])
+    .map((m) => ({ ...m, onde: jaRegistradas[m.serie] }));
   const grupos = Array.from(new Set(maquinas.map((m) => m.modelo)));
 
   return (
@@ -186,6 +185,14 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
             <strong>NF {nota.numero}</strong> para {destino} • {maquinas.length}{' '}
             {maquinas.length === 1 ? 'máquina' : 'máquinas'}
           </p>
+        )}
+        {nota && (
+          <CaixaDeRepetidas
+            titulo={`${repetidas.length} ${
+              repetidas.length === 1 ? 'série repetida, que não entra' : 'séries repetidas, que não entram'
+            } de novo`}
+            lista={repetidas}
+          />
         )}
         {nota && livres.length > 0 && (
           <button
@@ -257,7 +264,15 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
                             >
                               {m.serie}
                             </span>
-                            {feito && <span className="block text-sm text-slate-600">{feito}</span>}
+                            {feito && (
+                              <span
+                                className={`block text-sm ${
+                                  resultados[m.serie] ? 'text-slate-600' : 'font-semibold text-red-800'
+                                }`}
+                              >
+                                {feito}
+                              </span>
+                            )}
                           </span>
                         </label>
                         {desmarcada && (

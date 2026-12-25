@@ -105,7 +105,9 @@ export function textoPadrao(r: {
 export const mensagemDeErro = (erro: { code?: string; message: string }) =>
   erro.code === 'P0001'
     ? erro.message
-    : 'Não foi possível salvar. Confira a internet e tente de novo.';
+    : erro.code === '23505' && erro.message.includes('pendente_unica')
+      ? 'Esta série já está em Pendências para esta operação. Corrija por lá.'
+      : 'Não foi possível salvar. Confira a internet e tente de novo.';
 
 export interface Conferencia {
   resultado:

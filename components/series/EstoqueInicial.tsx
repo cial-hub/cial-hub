@@ -6,8 +6,9 @@ import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje, formatarData } from '@/components
 import { LOJAS, useLoja } from '@/lib/lojas';
 import { Aba, Colunas, abrirAba, lerAbas, nomesDasColunas } from '@/lib/planilha';
 import { supabase } from '@/lib/supabase';
-import { Maquina, baixarPlanilha, buscarModelos, mensagemDeErro } from './comum';
+import { Maquina, Registro, baixarPlanilha, buscarModelos, mensagemDeErro } from './comum';
 import { CampoQuem } from './Pessoas';
+import { CaixaDeRepetidas, consultarRegistros } from './Repetidas';
 
 const CHAVE_QUEM = 'cial-series-quem';
 const MOSTRAR = 200;
@@ -105,6 +106,8 @@ export default function EstoqueInicial() {
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const [registros, setRegistros] = useState<Record<string, Registro>>({});
+  const [consultando, setConsultando] = useState(false);
 
   const carregar = useCallback(async () => {
     if (!supabase) return;
@@ -120,6 +123,49 @@ export default function EstoqueInicial() {
   }, [carregar]);
 
   const leitura = useMemo(() => lerAbas(abas, modelos ?? [], lojaPadrao), [abas, modelos, lojaPadrao]);
+  // Já está nesta lista: não entra outra vez. O que mudou na planilha aparece para a pessoa decidir.
+  const lancadas = new Map((comparacao?.linhas ?? []).map((l) => [l.serie, l]));
+  const novos = leitura.itens.filter((i) => !lancadas.has(i.serie));
+  const repetidas = leitura.itens.flatMap((i) => {
+    const antes = lancadas.get(i.serie);
+    if (!antes) return [];
+    const mudou = [
+      i.modelo && i.modelo !== (antes.modelo ?? '') && `antes ${antes.modelo ?? 'sem modelo'}, agora ${i.modelo}`,
+      i.unidade && i.unidade !== (antes.unidade ?? '') && `antes ${antes.unidade ?? 'sem loja'}, agora ${i.unidade}`,
+      i.nf && soNumeros(i.nf) !== soNumeros(antes.nf_numero) && `antes ${antes.nf_numero ? `NF ${antes.nf_numero}` : 'sem NF'}, agora NF ${i.nf}`,
+    ].filter(Boolean);
+    return [
+      {
+        serie: i.serie,
+        modelo: i.modelo,
+        onde: `Já lançada por ${antes.quem}${mudou.length ? `. Mudou na planilha: ${mudou.join('; ')}` : ''}`,
+      },
+    ];
+  });
+  const noEstoque = novos.flatMap((i) => {
+    const r = registros[i.serie];
+    return r?.situacao === 'em_estoque'
+      ? [{ serie: i.serie, modelo: i.modelo, onde: `Já está em estoque em ${r.unidade}` }]
+      : [];
+  });
+
+  // Com a planilha aberta, vê quais séries já estão no estoque
+  const seriesLidas = leitura.itens.map((i) => i.serie).join(' ');
+  useEffect(() => {
+    if (!seriesLidas) return;
+    let cancelado = false;
+    setConsultando(true);
+    consultarRegistros(seriesLidas.split(' ')).then((achados) => {
+      if (cancelado) return;
+      setConsultando(false);
+      if (achados) setRegistros(achados);
+      else setErro('Não foi possível consultar o estoque. Confira a internet e abra a planilha de novo.');
+    });
+    return () => {
+      cancelado = true;
+    };
+  }, [seriesLidas]);
+
   const semLoja = leitura.itens.filter((i) => !i.unidade).length;
   const semModelo = leitura.itens.filter((i) => !i.modelo).length;
 
@@ -172,7 +218,7 @@ export default function EstoqueInicial() {
     const { data, error } = await supabase.rpc('serie_planilha_lancar', {
       p_arquivo: arquivo,
       p_quem: quem,
-      p_itens: leitura.itens,
+      p_itens: novos,
     });
     if (error) setErro(mensagemDeErro(error));
     else {
@@ -248,6 +294,23 @@ export default function EstoqueInicial() {
                 )}
               </ul>
             )}
+            <CaixaDeRepetidas
+              titulo={`${repetidas.length} ${
+                repetidas.length === 1 ? 'série já lançada, que não entra' : 'séries já lançadas, que não entram'
+              } de novo`}
+              lista={repetidas}
+            />
+            {repetidas.some((r) => r.onde.includes('Mudou')) && (
+              <p className="text-sm text-slate-700">
+                Para trocar uma linha já lançada, retire a série da lista abaixo e lance a planilha de novo.
+              </p>
+            )}
+            <CaixaDeRepetidas
+              titulo={`${noEstoque.length} ${
+                noEstoque.length === 1 ? 'série já está' : 'séries já estão'
+              } no estoque da plataforma; na comparação, não soma de novo`}
+              lista={noEstoque}
+            />
             {leitura.recusadas.length > 0 && (
               <details className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
                 <summary className="cursor-pointer font-semibold">
@@ -280,11 +343,17 @@ export default function EstoqueInicial() {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={ocupado || !leitura.itens.length || !quem.trim()}
+                disabled={ocupado || consultando || !comparacao || !novos.length || !quem.trim()}
                 onClick={lancar}
                 className={BOTAO}
               >
-                {ocupado ? 'Lançando...' : `Lançar ${leitura.itens.length} para comparar`}
+                {ocupado
+                  ? 'Lançando...'
+                  : consultando
+                    ? 'Conferindo repetidas...'
+                    : novos.length
+                      ? `Lançar ${novos.length} para comparar`
+                      : 'Nada novo para lançar'}
               </button>
               <button type="button" disabled={ocupado} onClick={fechar} className={BOTAO_CLARO}>
                 Cancelar
