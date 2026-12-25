@@ -7,6 +7,7 @@ import Logo from '@/components/Logo';
 import ConferirSerie from '@/components/series/ConferirSerie';
 import ConsultaDeSeries from '@/components/series/ConsultaDeSeries';
 import EntradaPorNota from '@/components/series/EntradaPorNota';
+import EstoqueInicial from '@/components/series/EstoqueInicial';
 import LojaParceira from '@/components/series/LojaParceira';
 import Painel from '@/components/series/Painel';
 import FormularioDeSerie from '@/components/series/FormularioDeSerie';
@@ -20,6 +21,7 @@ const ABAS = [
   'Conferir',
   'Registrar',
   'Entrada por nota',
+  'Estoque inicial',
   'Loja parceira',
   'Consultar',
   'Relatório',
@@ -90,6 +92,7 @@ export default function SeriesPage() {
         {aba === 'Conferir' && <ConferirSerie />}
         {aba === 'Registrar' && <FormularioDeSerie key={tentativa} aoCancelar={recomecar} />}
         {aba === 'Entrada por nota' && <EntradaPorNota key={tentativa} aoCancelar={recomecar} />}
+        {aba === 'Estoque inicial' && <EstoqueInicial />}
         {aba === 'Loja parceira' && <LojaParceira />}
         {aba === 'Consultar' && <ConsultaDeSeries />}
         {aba === 'Relatório' && <RelatorioDeSeries />}
