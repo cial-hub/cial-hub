@@ -1,0 +1,14 @@
+{
+  "name": "CIAL Peças",
+  "short_name": "CIAL Peças",
+  "lang": "pt-BR",
+  "display": "browser",
+  "background_color": "#ffffff",
+  "theme_color": "#c2410c",
+  "icons": [
+    { "src": "/icones/cial-pecas-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icones/cial-pecas-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icones/cial-pecas-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icones/cial-pecas-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
