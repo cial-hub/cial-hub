@@ -4,15 +4,16 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import Logo from '@/components/Logo';
+import ConferirSerie from '@/components/series/ConferirSerie';
 import ConsultaDeSeries from '@/components/series/ConsultaDeSeries';
 import EntradaPorNota from '@/components/series/EntradaPorNota';
 import FormularioDeSerie from '@/components/series/FormularioDeSerie';
 import Pendencias from '@/components/series/Pendencias';
 
-const ABAS = ['Registrar', 'Entrada por nota', 'Consultar', 'Pendências'] as const;
+const ABAS = ['Conferir', 'Registrar', 'Entrada por nota', 'Consultar', 'Pendências'] as const;
 
 export default function SeriesPage() {
-  const [aba, setAba] = useState<(typeof ABAS)[number]>('Registrar');
+  const [aba, setAba] = useState<(typeof ABAS)[number]>('Conferir');
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 pb-16">
       <header className="bg-orange-600 text-white shadow-sm">
@@ -20,7 +21,7 @@ export default function SeriesPage() {
           <Logo />
           <div>
             <h1 className="text-xl font-bold tracking-tight">Séries STIHL</h1>
-            <p className="text-orange-100 text-xs">Entrada, saída e transferência de máquinas</p>
+            <p className="text-orange-100 text-xs">Série, modelo e movimentação das máquinas</p>
           </div>
         </div>
       </header>
@@ -49,6 +50,7 @@ export default function SeriesPage() {
             </button>
           ))}
         </div>
+        {aba === 'Conferir' && <ConferirSerie />}
         {aba === 'Registrar' && <FormularioDeSerie />}
         {aba === 'Entrada por nota' && <EntradaPorNota />}
         {aba === 'Consultar' && <ConsultaDeSeries />}

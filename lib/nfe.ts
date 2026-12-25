@@ -85,6 +85,19 @@ export function acharModelo(texto: string, modelos: string[]) {
     });
 }
 
+// Modelo fora do catálogo: reconhece as famílias da STIHL, como "FS 55 R" ou "FS 38"
+function modeloStihl(texto: string) {
+  const achado = texto
+    .toUpperCase()
+    .match(
+      /(?:^|[^A-Z0-9])(MSA|MS|FSA|FS|FR|KMA|KM|KA|HTA|HT|HSA|HS|HLA|HL|BGA|BG|BRA|BR|BT|SR|SG|RMA|RM|REA|RE|TS|SHE|SHA|SH)[\s-]*(\d{2,3})(?:\s*(C|D|R|L|T))?(?![A-Z0-9])/
+    );
+  return achado ? [achado[1], achado[2], achado[3]].filter(Boolean).join(' ') : undefined;
+}
+
+export const modeloDoItem = (texto: string, modelos: string[]) =>
+  acharModelo(texto, modelos) ?? modeloStihl(texto);
+
 // A série precisa aparecer inteira: "123456789" não vale dentro de "91234567890"
 export function temSerie(texto: string, serie: string) {
   const limpa = serie.replace(/\s/g, '').toUpperCase();
@@ -99,7 +112,7 @@ export function temSerie(texto: string, serie: string) {
 // Todas as máquinas com série escrita na nota, da STIHL ou do Infopoint
 export function maquinasDaNota(nota: NotaLida, modelos: string[]): MaquinaNaNota[] {
   const dosItens = nota.itens.flatMap((i) => {
-    const modelo = acharModelo(i.descricao, modelos);
+    const modelo = modeloDoItem(i.descricao, modelos);
     return modelo ? i.series.map((serie) => ({ serie, modelo })) : [];
   });
   const todas = new Map([...dosItens, ...nota.numeradas].map((m) => [m.serie, m]));

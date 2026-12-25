@@ -1,3 +1,6 @@
+import { MaquinaNaNota, NotaLida } from '@/lib/nfe';
+import { supabase } from '@/lib/supabase';
+
 export type Operacao = 'Saldo inicial' | 'Entrada' | 'Transferência' | 'Saída';
 export type Status = 'APROVADO' | 'DIVERGÊNCIA' | 'PENDENTE DE DADOS';
 
@@ -93,3 +96,46 @@ export const mensagemDeErro = (erro: { code?: string; message: string }) =>
   erro.code === 'P0001'
     ? erro.message
     : 'Não foi possível salvar. Confira a internet e tente de novo.';
+
+export interface Conferencia {
+  resultado:
+    | 'COMPATÍVEL'
+    | 'NÃO COMPATÍVEL'
+    | 'CONFERIR VERSÃO'
+    | 'FONTES DIFERENTES'
+    | 'IDENTIFICADA'
+    | 'NÃO ENCONTRADA';
+  serie: string;
+  fontes: {
+    ordem: number;
+    fonte: string;
+    modelo: string;
+    nf_numero: string | null;
+    nf_data: string | null;
+  }[];
+  situacao: Maquina['situacao'] | null;
+  unidade: string | null;
+}
+
+export async function buscarModelos(): Promise<string[]> {
+  if (!supabase) return [];
+  const { data } = await supabase
+    .from('equipamentos')
+    .select('modelo')
+    .ilike('marca', 'stihl%')
+    .eq('ativo', true)
+    .order('modelo');
+  return (data ?? []).map((m) => m.modelo.trim());
+}
+
+// Guarda só a série e o modelo de cada máquina; o resto da nota não sai do aparelho
+export async function guardarNota(nota: NotaLida, maquinas: MaquinaNaNota[]) {
+  if (!supabase) return { novas: 0, erro: 'Sem conexão' };
+  const { data, error } = await supabase.rpc('serie_guardar_nota', {
+    p_nf: nota.numero,
+    p_chave: nota.chave,
+    p_data: nota.data || null,
+    p_itens: maquinas,
+  });
+  return { novas: (data as number) ?? 0, erro: error ? mensagemDeErro(error) : '' };
+}
