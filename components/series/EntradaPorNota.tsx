@@ -1,12 +1,13 @@
 'use client';
 
-import { ChangeEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { CheckCheck, FileUp } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje } from '@/components/oficina/comum';
 import { lojaDoCnpj } from '@/lib/lojas';
 import { MaquinaNaNota, NotaLida, lerNota, maquinasDaNota } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
-import { Maquina, avisoDeRepetidas, buscarModelos, descreverSituacao, guardarNota, mensagemDeErro } from './comum';
+import { Maquina, avisoDeRepetidas, buscarModelos, buscarRegistros, buscarTrocas, descreverSituacao, guardarNota, mensagemDeErro } from './comum';
+import { COR_DA_TROCA } from './TrocaDeChassi';
 
 const CHAVE_QUEM = 'cial-series-quem';
 
@@ -16,6 +17,11 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
   const [modelos, setModelos] = useState<string[]>([]);
   const [nota, setNota] = useState<NotaLida | null>(null);
   const [maquinas, setMaquinas] = useState<MaquinaNaNota[]>([]);
+  // Número da nota e o que está na plaqueta, quando são diferentes
+  const [trocas, setTrocas] = useState<Record<string, string>>({});
+  const [trocando, setTrocando] = useState('');
+  const [naPlaqueta, setNaPlaqueta] = useState('');
+  const [erroDaTroca, setErroDaTroca] = useState('');
   const [semModelo, setSemModelo] = useState<string[]>([]);
   const [jaRegistradas, setJaRegistradas] = useState<Record<string, string>>({});
   const [conferidas, setConferidas] = useState<string[]>([]);
@@ -40,6 +46,8 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
     setErro('');
     setConferidas([]);
     setResultados({});
+    setTrocas({});
+    setTrocando('');
     const lida = lerNota(await arquivo.text());
     if (!lida) return setErro('Este arquivo não é o XML de uma NF-e.');
     const para = lojaDoCnpj(lida.destinatario);
@@ -60,9 +68,40 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
       .eq('situacao', 'em_estoque')
       .returns<Maquina[]>();
     if (error) return setErro('Não foi possível consultar o estoque. Confira a internet e tente de novo.');
-    setJaRegistradas(Object.fromEntries(existentes.map((m) => [m.serie, descreverSituacao(m)])));
+    const trocadas = Object.entries(await buscarTrocas(lista.map((m) => m.serie))).filter(
+      ([, t]) => t.entrada && t.chave === lida.chave
+    );
+    setJaRegistradas(
+      Object.fromEntries([
+        ...existentes.map((m) => [m.serie, descreverSituacao(m)]),
+        ...trocadas.map(([serie, t]) => [serie, `Entrou com troca de chassi: plaqueta ${t.plaqueta}`]),
+      ])
+    );
     setMaquinas(lista);
     setNota(lida);
+  }
+
+  async function confirmarTroca(e: FormEvent, serie: string) {
+    e.preventDefault();
+    const nova = naPlaqueta.replace(/\s/g, '').toUpperCase();
+    if (!/^\d{9}$/.test(nova)) return setErroDaTroca('A série da STIHL tem 9 números.');
+    if (nova === serie) return setErroDaTroca('Este é o mesmo número da nota.');
+    const outra = Object.entries(trocas).some(([de, para]) => de !== serie && para === nova);
+    if (outra || maquinas.some((m) => m.serie === nova)) {
+      return setErroDaTroca('Este número já é de outra máquina desta nota.');
+    }
+    const registro = (await buscarRegistros([nova]))[nova];
+    if (registro?.situacao === 'em_estoque') {
+      return setErroDaTroca(`Este número já está em estoque em ${registro.unidade}.`);
+    }
+    setTrocas((t) => ({ ...t, [serie]: nova }));
+    setConferidas((c) => (c.includes(serie) ? c : [...c, serie]));
+    setTrocando('');
+  }
+
+  function desfazerTroca(serie: string) {
+    setTrocas((t) => Object.fromEntries(Object.entries(t).filter(([de]) => de !== serie)));
+    setConferidas((c) => c.filter((s) => s !== serie));
   }
 
   async function registrar() {
@@ -76,7 +115,8 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
         p_operacao: 'Entrada',
         p_origem: null,
         p_destino: destino,
-        p_serie: m.serie,
+        p_serie: trocas[m.serie] ?? m.serie,
+        p_troca: Boolean(trocas[m.serie]),
         p_modelo: m.modelo,
         p_leitura_ok: true,
         p_fonte: 'nota_fiscal',
@@ -112,8 +152,8 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
     <section className="max-w-2xl space-y-4">
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
         <p className="text-slate-700">
-          Abra o XML da nota de compra e marque as séries, uma a uma ou todas de vez. Desmarque a que
-          estiver diferente da plaqueta.
+          Abra o XML da nota de compra e marque as séries, uma a uma ou todas de vez. Se a plaqueta
+          tiver outro número, toque em Trocar número: a troca fica registrada em roxo.
         </p>
         <label className={`${nota ? BOTAO_CLARO : BOTAO} cursor-pointer`}>
           <FileUp className="w-4 h-4" />
@@ -172,7 +212,11 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
                   .map((m) => {
                     const feito = resultados[m.serie] ?? jaRegistradas[m.serie];
                     return (
-                      <li key={m.serie}>
+                      <li
+                        key={m.serie}
+                        className={trocas[m.serie] ? `rounded-lg border px-2 my-1 ${COR_DA_TROCA}` : ''}
+                      >
+                        <div className="flex items-start justify-between gap-2">
                         <label className="flex items-start gap-3 py-2">
                           <input
                             type="checkbox"
@@ -186,10 +230,72 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
                             className="mt-0.5 w-5 h-5 accent-orange-600"
                           />
                           <span>
-                            <span className="font-semibold tracking-wider">{m.serie}</span>
+                            <span
+                              className={`font-semibold tracking-wider ${trocas[m.serie] ? 'line-through' : ''}`}
+                            >
+                              {m.serie}
+                            </span>
+                            {trocas[m.serie] && (
+                              <span className="block font-bold tracking-wider">
+                                Plaqueta: {trocas[m.serie]}
+                              </span>
+                            )}
                             {feito && <span className="block text-sm text-slate-600">{feito}</span>}
                           </span>
                         </label>
+                        {!feito && trocando !== m.serie && (
+                          <button
+                            type="button"
+                            disabled={salvando}
+                            aria-label={`${trocas[m.serie] ? 'Desfazer troca de' : 'Trocar número de'} ${m.serie}`}
+                            onClick={() => {
+                              if (trocas[m.serie]) return desfazerTroca(m.serie);
+                              setTrocando(m.serie);
+                              setNaPlaqueta('');
+                              setErroDaTroca('');
+                            }}
+                            className="py-2.5 text-sm font-medium text-fuchsia-800 underline shrink-0"
+                          >
+                            {trocas[m.serie] ? 'Desfazer' : 'Trocar número'}
+                          </button>
+                        )}
+                        </div>
+                        {trocando === m.serie && (
+                          <form
+                            onSubmit={(e) => confirmarTroca(e, m.serie)}
+                            className={`rounded-lg border p-3 mb-2 space-y-2 ${COR_DA_TROCA}`}
+                          >
+                            <label className="block text-sm font-medium">
+                              Número na plaqueta
+                              <input
+                                autoFocus
+                                required
+                                inputMode="numeric"
+                                autoComplete="off"
+                                maxLength={12}
+                                value={naPlaqueta}
+                                onChange={(e) => {
+                                  setNaPlaqueta(e.target.value);
+                                  setErroDaTroca('');
+                                }}
+                                className={`${CAMPO} tracking-wider`}
+                              />
+                            </label>
+                            {erroDaTroca && (
+                              <p role="alert" className="text-sm font-semibold text-red-800">
+                                {erroDaTroca}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap gap-2">
+                              <button type="submit" className={BOTAO_CLARO}>
+                                Usar este número
+                              </button>
+                              <button type="button" onClick={() => setTrocando('')} className={BOTAO_CLARO}>
+                                Voltar
+                              </button>
+                            </div>
+                          </form>
+                        )}
                       </li>
                     );
                   })}

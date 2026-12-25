@@ -47,6 +47,7 @@ export interface Movimentacao {
   modelo_fonte: string | null;
   origem_dado: string | null;
   quem: string | null;
+  troca: boolean;
   descartado_em: string | null;
   serie_maquinas: { serie: string; modelo: string } | null;
 }
@@ -54,7 +55,7 @@ export interface Movimentacao {
 export const COLUNAS_MAQUINA = 'id, modelo, serie, situacao, unidade, modelo_confirmado';
 export const COLUNAS_MOVIMENTACAO =
   'id, operacao, unidade_origem, unidade_destino, nf_numero, nf_chave, data_movimento, status, observacao, ' +
-  'modelo_lido, serie_fonte, modelo_fonte, origem_dado, quem, descartado_em, serie_maquinas(serie, modelo)';
+  'modelo_lido, serie_fonte, modelo_fonte, origem_dado, quem, troca, descartado_em, serie_maquinas(serie, modelo)';
 
 export function descreverSituacao(m: Maquina) {
   if (m.situacao === 'em_estoque') return `Em estoque em ${m.unidade}`;
@@ -176,6 +177,34 @@ export function motivoDeRepetida(r: Registro | undefined, operacao: Operacao, co
       !m.descartado_em
   );
   return pendente ? 'já está em Pendências; corrija por lá' : '';
+}
+
+// Máquinas em que a nota traz um número e a plaqueta outro, pelo número da nota
+export type Trocas = Record<string, { plaqueta: string; chave: string | null; entrada: boolean }>;
+
+export async function buscarTrocas(series: string[]): Promise<Trocas> {
+  if (!supabase || !series.length) return {};
+  const { data } = await supabase
+    .from('serie_movimentacoes')
+    .select('serie_fonte, nf_chave, operacao, serie_maquinas(serie)')
+    .eq('troca', true)
+    .eq('status', 'APROVADO')
+    .in('serie_fonte', series)
+    .order('criado_em')
+    .returns<
+      {
+        serie_fonte: string;
+        nf_chave: string | null;
+        operacao: Operacao;
+        serie_maquinas: { serie: string };
+      }[]
+    >();
+  return Object.fromEntries(
+    (data ?? []).map((t) => [
+      t.serie_fonte,
+      { plaqueta: t.serie_maquinas.serie, chave: t.nf_chave, entrada: t.operacao === 'Entrada' },
+    ])
+  );
 }
 
 export const avisoDeRepetidas = (nota: NotaLida) =>

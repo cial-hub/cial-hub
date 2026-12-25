@@ -9,9 +9,10 @@ import ConsultaDeSeries from '@/components/series/ConsultaDeSeries';
 import EntradaPorNota from '@/components/series/EntradaPorNota';
 import FormularioDeSerie from '@/components/series/FormularioDeSerie';
 import Pendencias from '@/components/series/Pendencias';
+import TrocasDeChassi from '@/components/series/TrocaDeChassi';
 import RelatorioDeSeries from '@/components/series/RelatorioDeSeries';
 
-const ABAS = ['Conferir', 'Registrar', 'Entrada por nota', 'Consultar', 'Relatório', 'Pendências'] as const;
+const ABAS = ['Conferir', 'Registrar', 'Entrada por nota', 'Consultar', 'Relatório', 'Trocas de chassi', 'Pendências'] as const;
 
 export default function SeriesPage() {
   const [tentativa, setTentativa] = useState(0);
@@ -68,6 +69,7 @@ export default function SeriesPage() {
         {aba === 'Entrada por nota' && <EntradaPorNota key={tentativa} aoCancelar={recomecar} />}
         {aba === 'Consultar' && <ConsultaDeSeries />}
         {aba === 'Relatório' && <RelatorioDeSeries />}
+        {aba === 'Trocas de chassi' && <TrocasDeChassi />}
         {aba === 'Pendências' && <Pendencias />}
       </div>
     </main>

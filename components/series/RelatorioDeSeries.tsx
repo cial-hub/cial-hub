@@ -6,6 +6,7 @@ import { BOTAO_CLARO, CAMPO, diaDeHoje, formatarData } from '@/components/oficin
 import { LOJAS } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
 import { COLUNAS_MOVIMENTACAO, Movimentacao, OPERACOES, descreverUnidade } from './comum';
+import { EtiquetaDeTroca } from './TrocaDeChassi';
 
 // O Supabase devolve no máximo 1000 linhas por vez
 const LOTE = 1000;
@@ -13,6 +14,12 @@ const rotulo = 'block text-sm font-medium text-slate-700';
 
 const serieDe = (m: Movimentacao) => m.serie_maquinas?.serie ?? '';
 const modeloDe = (m: Movimentacao) => m.serie_maquinas?.modelo ?? m.modelo_lido ?? '';
+
+// A observação sem a frase padrão e sem a troca, que já aparece na etiqueta
+const extraDe = (m: Movimentacao) =>
+  (m.observacao ?? '')
+    .replace(/^TROCA DE CHASSI: [^.]*\. /, '')
+    .replace(/^Tudo compatível para baixa\/registro(\. )?/, '');
 
 function baixarPlanilha(lista: Movimentacao[], nome: string) {
   // ="..." faz o Excel mostrar série e chave inteiras, sem arredondar nem tirar zeros
@@ -27,13 +34,14 @@ function baixarPlanilha(lista: Movimentacao[], nome: string) {
     seguro(m.operacao === 'Transferência' ? m.unidade_destino ?? '' : ''),
     seguro(modeloDe(m)),
     numero(serieDe(m)),
+    numero(m.troca ? m.serie_fonte ?? '' : ''),
     numero(m.nf_numero ?? ''),
     numero(m.nf_chave ?? ''),
     seguro(m.quem ?? ''),
     seguro(m.observacao ?? ''),
   ]);
   const titulo =
-    'Data;Operação;Empresa;Destino;Modelo;Série;NF;Chave da NF;Registrado por;Observação';
+    'Data;Operação;Empresa;Destino;Modelo;Série;Série na nota (troca de chassi);NF;Chave da NF;Registrado por;Observação';
   const texto = '\uFEFF' + [titulo, ...linhas.map((l) => l.join(';'))].join('\r\n');
   const endereco = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
@@ -165,11 +173,12 @@ export default function RelatorioDeSeries() {
                     {m.operacao} • {descreverUnidade(m)}
                   </strong>{' '}
                   • {formatarData(m.data_movimento)} • NF {m.nf_numero ?? 'não informada'}
-                  {m.observacao && m.observacao !== 'Tudo compatível para baixa/registro' && (
-                    <span className="block">
-                      {m.observacao.replace('Tudo compatível para baixa/registro. ', '')}
+                  {m.troca && (
+                    <span className="block my-1">
+                      <EtiquetaDeTroca nota={m.serie_fonte} plaqueta={serieDe(m)} />
                     </span>
                   )}
+                  {extraDe(m) && <span className="block">{extraDe(m)}</span>}
                 </span>
               </li>
             ))}
