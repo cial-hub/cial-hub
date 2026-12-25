@@ -1,7 +1,7 @@
 'use client';
 
 import { ChangeEvent, useEffect, useState } from 'react';
-import { FileUp } from 'lucide-react';
+import { CheckCheck, FileUp } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje } from '@/components/oficina/comum';
 import { lojaDoCnpj } from '@/lib/lojas';
 import { MaquinaNaNota, NotaLida, lerNota, maquinasDaNota } from '@/lib/nfe';
@@ -101,14 +101,19 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
     setSalvando(false);
   }
 
+  const livres = maquinas
+    .map((m) => m.serie)
+    .filter((serie) => !resultados[serie] && !jaRegistradas[serie]);
+  const todasMarcadas = conferidas.length === livres.length;
+
   const grupos = Array.from(new Set(maquinas.map((m) => m.modelo)));
 
   return (
     <section className="max-w-2xl space-y-4">
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
         <p className="text-slate-700">
-          Abra o XML da nota de compra. Depois compare cada série com a plaqueta da máquina e marque
-          as que estiverem iguais.
+          Abra o XML da nota de compra e marque as séries, uma a uma ou todas de vez. Desmarque a que
+          estiver diferente da plaqueta.
         </p>
         <label className={`${nota ? BOTAO_CLARO : BOTAO} cursor-pointer`}>
           <FileUp className="w-4 h-4" />
@@ -120,6 +125,17 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
             <strong>NF {nota.numero}</strong> para {destino} • {maquinas.length}{' '}
             {maquinas.length === 1 ? 'máquina' : 'máquinas'}
           </p>
+        )}
+        {nota && livres.length > 0 && (
+          <button
+            type="button"
+            disabled={salvando}
+            onClick={() => setConferidas(todasMarcadas ? [] : livres)}
+            className={todasMarcadas ? BOTAO_CLARO : BOTAO}
+          >
+            <CheckCheck className="w-4 h-4" />
+            {todasMarcadas ? 'Desmarcar todas' : `Marcar todas (${livres.length})`}
+          </button>
         )}
         {nota && (nota.repetidas.length > 0 || semModelo.length > 0) && (
           <p role="alert" className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
@@ -209,7 +225,7 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
                 onClick={registrar}
                 className={BOTAO}
               >
-                {salvando ? 'Registrando...' : `Registrar conferidas (${conferidas.length})`}
+                {salvando ? `Registrando... faltam ${conferidas.length}` : `Registrar conferidas (${conferidas.length})`}
               </button>
               <button type="button" disabled={salvando} onClick={aoCancelar} className={BOTAO_CLARO}>
                 Cancelar
