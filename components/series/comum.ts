@@ -1,8 +1,17 @@
 import { MaquinaNaNota, NotaLida } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
 
-export type Operacao = 'Saldo inicial' | 'Entrada' | 'Transferência' | 'Saída';
+export type Operacao =
+  | 'Saldo inicial'
+  | 'Entrada'
+  | 'Transferência'
+  | 'Saída'
+  | 'Entrada de parceiro'
+  | 'Devolução ao parceiro';
 export type Status = 'APROVADO' | 'DIVERGÊNCIA' | 'PENDENTE DE DADOS';
+
+// As de parceiro têm aba própria
+export const DE_PARCEIRO: Operacao[] = ['Entrada de parceiro', 'Devolução ao parceiro'];
 
 export const OPERACOES: { valor: Operacao; ajuda: string }[] = [
   { valor: 'Entrada', ajuda: 'Compra ou devolução' },
@@ -57,7 +66,7 @@ export const COLUNAS_MOVIMENTACAO =
   'id, operacao, unidade_origem, unidade_destino, nf_numero, nf_chave, data_movimento, status, observacao, ' +
   'modelo_lido, serie_fonte, modelo_fonte, origem_dado, quem, troca, descartado_em, serie_maquinas(serie, modelo)';
 
-export function descreverSituacao(m: Maquina) {
+export function descreverSituacao(m: Pick<Maquina, 'situacao' | 'unidade'>) {
   if (m.situacao === 'em_estoque') return `Em estoque em ${m.unidade}`;
   return m.situacao === 'saiu' ? 'Já saiu do estoque' : 'Ainda sem movimentação aprovada';
 }
@@ -211,3 +220,20 @@ export const avisoDeRepetidas = (nota: NotaLida) =>
   nota.repetidas.length
     ? `Atenção: a nota repete ${nota.repetidas.length === 1 ? 'a série' : 'as séries'} ${nota.repetidas.join(', ')}. Cada uma entra uma vez só.`
     : '';
+
+export function baixarPlanilha(nome: string, titulo: string, linhas: string[][]) {
+  const campo = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const celula = (v: string) => {
+    // ="..." faz o Excel mostrar série e chave inteiras, sem arredondar nem tirar zeros
+    if (/^\d{5,}$/.test(v)) return campo(`="${v}"`);
+    // Texto digitado que começa com = + - @ seria executado como fórmula
+    return campo(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+  };
+  const texto = '\uFEFF' + [titulo, ...linhas.map((l) => l.map(celula).join(';'))].join('\r\n');
+  const endereco = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = endereco;
+  link.download = nome;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(endereco), 1000);
+}

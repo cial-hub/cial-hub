@@ -5,7 +5,7 @@ import { Download } from 'lucide-react';
 import { BOTAO_CLARO, CAMPO, diaDeHoje, formatarData } from '@/components/oficina/comum';
 import { LOJAS } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
-import { COLUNAS_MOVIMENTACAO, Movimentacao, OPERACOES, descreverUnidade } from './comum';
+import { COLUNAS_MOVIMENTACAO, DE_PARCEIRO, Movimentacao, OPERACOES, baixarPlanilha, descreverUnidade } from './comum';
 import { EtiquetaDeTroca } from './TrocaDeChassi';
 
 // O Supabase devolve no máximo 1000 linhas por vez
@@ -21,34 +21,24 @@ const extraDe = (m: Movimentacao) =>
     .replace(/^TROCA DE CHASSI: [^.]*\. /, '')
     .replace(/^Tudo compatível para baixa\/registro(\. )?/, '');
 
-function baixarPlanilha(lista: Movimentacao[], nome: string) {
-  // ="..." faz o Excel mostrar série e chave inteiras, sem arredondar nem tirar zeros
-  const campo = (v: string) => `"${v.replace(/"/g, '""')}"`;
-  // Texto digitado que começa com = + - @ seria executado como fórmula
-  const seguro = (v: string) => campo(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
-  const numero = (v: string) => (/^\d+$/.test(v) ? campo(`="${v}"`) : seguro(v));
-  const linhas = lista.map((m) => [
-    seguro(formatarData(m.data_movimento)),
-    seguro(m.operacao),
-    seguro(m.unidade_origem ?? m.unidade_destino ?? ''),
-    seguro(m.operacao === 'Transferência' ? m.unidade_destino ?? '' : ''),
-    seguro(modeloDe(m)),
-    numero(serieDe(m)),
-    numero(m.troca ? m.serie_fonte ?? '' : ''),
-    numero(m.nf_numero ?? ''),
-    numero(m.nf_chave ?? ''),
-    seguro(m.quem ?? ''),
-    seguro(m.observacao ?? ''),
-  ]);
-  const titulo =
-    'Data;Operação;Empresa;Destino;Modelo;Série;Série na nota (troca de chassi);NF;Chave da NF;Registrado por;Observação';
-  const texto = '\uFEFF' + [titulo, ...linhas.map((l) => l.join(';'))].join('\r\n');
-  const endereco = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = endereco;
-  link.download = nome;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(endereco), 1000);
+function baixar(lista: Movimentacao[], nome: string) {
+  baixarPlanilha(
+    nome,
+    'Data;Operação;Empresa;Destino;Modelo;Série;Série na nota (troca de chassi);NF;Chave da NF;Registrado por;Observação',
+    lista.map((m) => [
+      formatarData(m.data_movimento),
+      m.operacao,
+      m.unidade_origem ?? m.unidade_destino ?? '',
+      m.operacao === 'Transferência' ? m.unidade_destino ?? '' : '',
+      modeloDe(m),
+      serieDe(m),
+      m.troca ? m.serie_fonte ?? '' : '',
+      m.nf_numero ?? '',
+      m.nf_chave ?? '',
+      m.quem ?? '',
+      m.observacao ?? '',
+    ])
+  );
 }
 
 // Só o que foi aprovado: é o que mexeu no estoque
@@ -112,6 +102,9 @@ export default function RelatorioDeSeries() {
             {OPERACOES.map((o) => (
               <option key={o.valor}>{o.valor}</option>
             ))}
+            {DE_PARCEIRO.map((o) => (
+              <option key={o}>{o}</option>
+            ))}
           </select>
         </label>
         <label className={rotulo}>
@@ -154,7 +147,7 @@ export default function RelatorioDeSeries() {
             </p>
             <button
               type="button"
-              onClick={() => baixarPlanilha(lista, `series-stihl-${de}-a-${ate}.csv`)}
+              onClick={() => baixar(lista, `series-stihl-${de}-a-${ate}.csv`)}
               className={BOTAO_CLARO}
             >
               <Download className="w-4 h-4" />
