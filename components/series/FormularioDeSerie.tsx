@@ -3,7 +3,7 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Copy, FileUp } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje, mesmoTexto } from '@/components/oficina/comum';
-import { LOJAS, lojaDoCnpj, useLoja } from '@/lib/lojas';
+import { LOJAS, empresaDaNota, useLoja } from '@/lib/lojas';
 import { MaquinaNaNota, NotaLida, lerNota, maquinasDaNota, modeloDoItem } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
 import {
@@ -160,7 +160,7 @@ export default function FormularioDeSerie({
     };
   }, [nota, corrigir, serie]);
 
-  const lojaDaNota = nota && (lojaDoCnpj(nota.emitente) ?? lojaDoCnpj(nota.destinatario));
+  const daNota = nota && empresaDaNota(nota);
 
   async function abrirNota(e: ChangeEvent<HTMLInputElement>) {
     const arquivo = e.target.files?.[0];
@@ -187,15 +187,15 @@ export default function FormularioDeSerie({
     setFonte('');
     setSerieFonte('');
     setModeloFonte('');
-    // Quem emitiu e quem recebeu dizem a operação. Na correção vale o que já estava.
-    const de = lojaDoCnpj(lida.emitente);
-    const para = lojaDoCnpj(lida.destinatario);
-    let qual = operacao;
-    if (!corrigir && (de || para)) {
-      qual = de && para && de !== para ? 'Transferência' : de ? 'Saída' : 'Entrada';
+    // A empresa vem da nota, e não de quem entrou no sistema
+    const daNota = empresaDaNota(lida);
+    const qual = daNota?.operacao ?? operacao;
+    if (daNota) {
       setOperacao(qual);
-      if (!loja) setUnidade(de ?? para ?? '');
-      if (de && para) setDestino(para);
+      setUnidade(daNota.empresa);
+      if (daNota.destino) setDestino(daNota.destino);
+    } else if (!corrigir) {
+      setUnidade(loja ?? '');
     }
     const lista = maquinasDaNota(lida, modelos);
     setMaquinas(lista);
@@ -385,7 +385,7 @@ export default function FormularioDeSerie({
         <div className="grid sm:grid-cols-2 gap-4">
           {loja ? (
             <p className="text-sm text-slate-700 self-center">
-              {operacao === 'Transferência' ? 'Sai de' : 'Unidade'}: <strong>{loja}</strong>
+              {operacao === 'Transferência' ? 'Sai de' : 'Unidade'}: <strong>{unidade}</strong>
             </p>
           ) : (
             <label className={rotulo}>
@@ -518,9 +518,15 @@ export default function FormularioDeSerie({
             {avisoDeRepetidas(nota)}
           </p>
         )}
-        {loja && lojaDaNota && lojaDaNota !== loja && (
+        {daNota && (
+          <p role="status" className="text-sm font-semibold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-lg p-3">
+            Nota da empresa {daNota.empresa}
+            {daNota.destino && ` para ${daNota.destino}`}. O registro vai para ela.
+          </p>
+        )}
+        {nota && !daNota && (
           <p role="alert" className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
-            Esta nota é da loja {lojaDaNota}, e você entrou como {loja}.
+            Não reconheci nenhuma empresa da CIAL nesta nota. Confira se é a nota certa.
           </p>
         )}
         {avisoDaNota && (
