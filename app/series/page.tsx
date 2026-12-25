@@ -13,10 +13,17 @@ import Pendencias from '@/components/series/Pendencias';
 const ABAS = ['Conferir', 'Registrar', 'Entrada por nota', 'Consultar', 'Pendências'] as const;
 
 export default function SeriesPage() {
+  const [tentativa, setTentativa] = useState(0);
   const [aba, setAba] = useState<(typeof ABAS)[number]>('Conferir');
   // No endereço só das séries não há catálogo de peças para voltar
   const [enderecoProprio, setEnderecoProprio] = useState(false);
   useEffect(() => setEnderecoProprio(window.location.hostname.includes('serie')), []);
+  // Cancelar: a tela volta em branco e nada é gravado
+  function recomecar() {
+    setTentativa((n) => n + 1);
+    window.scrollTo(0, 0);
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 pb-16">
       <header className="bg-orange-600 text-white shadow-sm">
@@ -56,8 +63,8 @@ export default function SeriesPage() {
           ))}
         </div>
         {aba === 'Conferir' && <ConferirSerie />}
-        {aba === 'Registrar' && <FormularioDeSerie />}
-        {aba === 'Entrada por nota' && <EntradaPorNota />}
+        {aba === 'Registrar' && <FormularioDeSerie key={tentativa} aoCancelar={recomecar} />}
+        {aba === 'Entrada por nota' && <EntradaPorNota key={tentativa} aoCancelar={recomecar} />}
         {aba === 'Consultar' && <ConsultaDeSeries />}
         {aba === 'Pendências' && <Pendencias />}
       </div>

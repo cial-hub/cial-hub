@@ -21,12 +21,25 @@ export interface NotaLida {
   data: string;
   itens: ItemDaNota[];
   complemento: string;
+  // Séries citadas no final da nota sem dizer o modelo
+  avulsas: string[];
+  repetidas: string[];
 }
 
-// O Infopoint escreve a série como lote: "Lote: 300000001, Qtde: 1,000"
-function seriesDoItem(detalhe: string) {
-  const achadas = Array.from(detalhe.matchAll(/\blote:\s*([a-z0-9]+)/gi)).map((a) => a[1]);
-  return Array.from(new Set(achadas));
+const semRepetir = (series: string[]) => Array.from(new Set(series));
+
+// Embaixo da descrição da máquina: "Lote: 300000001, Qtde: 1,000", "Nº de série 300000001" ou só o
+// número. A série da STIHL tem 9 números; chave, CNPJ e telefone com DDD têm outro tamanho.
+const seriesDoItem = (detalhe: string) =>
+  Array.from(detalhe.matchAll(/(?<![\w.,/-])\d{9}(?![\w/-]|[.,]\d)/g)).map((a) => a[0]);
+
+// No final da nota há pedidos, telefones e outros números: só vale o que vem depois de "série",
+// "chassi" ou "lote"
+function seriesDoComplemento(complemento: string) {
+  const listas = complemento.matchAll(
+    /(?:s[ée]ries?|chassis?|lotes?|\bs\/n|\bn\/s)(?:\s+n[ºo°.]*)?[\s:.=#-]*(\d{9}(?:(?:\s*[,;/|]\s*|\s+e\s+|\s+)\d{9})*)(?!\d)/gi
+  );
+  return Array.from(listas).flatMap((l) => l[1].match(/\d{9}/g) ?? []);
 }
 
 // A STIHL escreve "4147 012 2307*FS 161*300000001 300000002 4147 012 2309*FS 221*..."
@@ -50,32 +63,41 @@ export function lerNota(xml: string): NotaLida | null {
     return parte ? texto(parte, 'CNPJ') : '';
   };
   const complemento = texto(inf, 'infCpl');
+  const itens = Array.from(inf.getElementsByTagName('det')).map((d) => {
+    const descricao = texto(d, 'xProd');
+    const detalhe = [
+      texto(d, 'infAdProd'),
+      ...Array.from(d.getElementsByTagName('nLote')).map((n) => n.textContent ?? ''),
+    ].join(' ');
+    // O mesmo número no texto e no lote do item é a mesma máquina
+    return {
+      numero: d.getAttribute('nItem') ?? '',
+      descricao,
+      texto: `${descricao} ${detalhe}`,
+      series: semRepetir(seriesDoItem(detalhe)),
+    };
+  });
+  const numeradas = lerNumeradas(complemento);
+  // Repetida de verdade: em dois itens, ou duas vezes na lista da STIHL
+  const repetidas = [itens.flatMap((i) => i.series), numeradas.map((m) => m.serie)].flatMap(
+    (lista) => lista.filter((serie, n) => lista.indexOf(serie) !== n)
+  );
   return {
     emitente: cnpj('emit'),
     destinatario: cnpj('dest'),
-    numeradas: lerNumeradas(complemento),
+    numeradas,
     numero: texto(inf, 'nNF'),
     chave: (inf.getAttribute('Id') ?? '').replace(/\D/g, ''),
     data: (texto(inf, 'dhEmi') || texto(inf, 'dEmi')).slice(0, 10),
-    itens: Array.from(inf.getElementsByTagName('det')).map((d) => {
-      const descricao = texto(d, 'xProd');
-      const detalhe = [
-        texto(d, 'infAdProd'),
-        ...Array.from(d.getElementsByTagName('nLote')).map((n) => `Lote: ${n.textContent ?? ''}`),
-      ].join(' ');
-      return {
-        numero: d.getAttribute('nItem') ?? '',
-        descricao,
-        texto: `${descricao} ${detalhe}`,
-        series: seriesDoItem(detalhe),
-      };
-    }),
+    itens,
+    avulsas: semRepetir(seriesDoComplemento(complemento)),
+    repetidas: semRepetir(repetidas),
     complemento,
   };
 }
 
 // "MOTOSSERRA MS170 35CM" encontra "MS 170". O maior nome vem primeiro: RM 253T antes de RM 253.
-export function acharModelo(texto: string, modelos: string[]) {
+function acharModelo(texto: string, modelos: string[]) {
   return [...modelos]
     .sort((a, b) => b.length - a.length)
     .find((modelo) => {
@@ -98,23 +120,30 @@ function modeloStihl(texto: string) {
 export const modeloDoItem = (texto: string, modelos: string[]) =>
   acharModelo(texto, modelos) ?? modeloStihl(texto);
 
-// A série precisa aparecer inteira: "123456789" não vale dentro de "91234567890"
-export function temSerie(texto: string, serie: string) {
-  const limpa = serie.replace(/\s/g, '').toUpperCase();
-  if (limpa.length < 5) return false;
-  const padrao = limpa
-    .split('')
-    .map((c) => c.replace(/[^A-Z0-9]/g, '\\$&'))
-    .join('\\s?');
-  return new RegExp(`(^|[^A-Z0-9])${padrao}(?![A-Z0-9])`).test(texto.toUpperCase());
-}
-
-// Todas as máquinas com série escrita na nota, da STIHL ou do Infopoint
+// Todas as máquinas com série escrita na nota, cada série uma vez só. O modelo fica vazio quando a
+// série está no final da nota e não dá para saber de qual máquina ela é.
 export function maquinasDaNota(nota: NotaLida, modelos: string[]): MaquinaNaNota[] {
-  const dosItens = nota.itens.flatMap((i) => {
+  const itens = nota.itens.flatMap((i) => {
     const modelo = modeloDoItem(i.descricao, modelos);
-    return modelo ? i.series.map((serie) => ({ serie, modelo })) : [];
+    return modelo ? [{ modelo, series: i.series }] : [];
   });
-  const todas = new Map([...dosItens, ...nota.numeradas].map((m) => [m.serie, m]));
+  const semSerie = semRepetir(itens.filter((i) => !i.series.length).map((i) => i.modelo));
+  const todas = new Map<string, MaquinaNaNota>();
+  const juntar = (serie: string, modelo: string) => {
+    if (!todas.get(serie)?.modelo) todas.set(serie, { serie, modelo });
+  };
+  nota.numeradas.forEach((m) => juntar(m.serie, m.modelo));
+  itens.forEach((i) => i.series.forEach((serie) => juntar(serie, i.modelo)));
+  if (itens.length) {
+    nota.avulsas.forEach((serie) => juntar(serie, semSerie.length === 1 ? semSerie[0] : ''));
+  }
+  // A mesma série em itens de modelos diferentes: a nota está errada, quem decide é a plaqueta
+  itens.forEach((i) =>
+    i.series.forEach((serie) => {
+      if (itens.some((o) => o.modelo !== i.modelo && o.series.includes(serie))) {
+        todas.set(serie, { serie, modelo: '' });
+      }
+    })
+  );
   return Array.from(todas.values());
 }

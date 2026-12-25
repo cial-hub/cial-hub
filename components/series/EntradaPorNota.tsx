@@ -6,17 +6,18 @@ import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje } from '@/components/oficina/comum
 import { lojaDoCnpj, useLoja } from '@/lib/lojas';
 import { MaquinaNaNota, NotaLida, lerNota, maquinasDaNota } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
-import { Maquina, buscarModelos, descreverSituacao, guardarNota, mensagemDeErro } from './comum';
+import { Maquina, avisoDeRepetidas, buscarModelos, descreverSituacao, guardarNota, mensagemDeErro } from './comum';
 
 const CHAVE_QUEM = 'cial-series-quem';
 
 // Compra com várias máquinas: marca-se cada série conferida na plaqueta e registra tudo de uma vez.
 // Cada máquina passa pela mesma conferência do banco que o registro avulso.
-export default function EntradaPorNota() {
+export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void }) {
   const loja = useLoja();
   const [modelos, setModelos] = useState<string[]>([]);
   const [nota, setNota] = useState<NotaLida | null>(null);
   const [maquinas, setMaquinas] = useState<MaquinaNaNota[]>([]);
+  const [semModelo, setSemModelo] = useState<string[]>([]);
   const [jaRegistradas, setJaRegistradas] = useState<Record<string, string>>({});
   const [conferidas, setConferidas] = useState<string[]>([]);
   const [resultados, setResultados] = useState<Record<string, string>>({});
@@ -50,7 +51,9 @@ export default function EntradaPorNota() {
     if (loja && loja !== para) {
       return setErro(`Esta nota é da loja ${para}. Entre com a senha dela para registrar.`);
     }
-    const lista = maquinasDaNota(lida, modelos);
+    const todas = maquinasDaNota(lida, modelos);
+    const lista = todas.filter((m) => m.modelo);
+    setSemModelo(todas.filter((m) => !m.modelo).map((m) => m.serie));
     if (!lista.length) return setErro('Não achei números de série nesta nota. Use a aba Registrar.');
     // Fica disponível na aba Conferir. Se falhar, a entrada continua valendo.
     await guardarNota(lida, lista);
@@ -120,6 +123,17 @@ export default function EntradaPorNota() {
           <p>
             <strong>NF {nota.numero}</strong> para {destino} • {maquinas.length}{' '}
             {maquinas.length === 1 ? 'máquina' : 'máquinas'}
+          </p>
+        )}
+        {nota && (nota.repetidas.length > 0 || semModelo.length > 0) && (
+          <p role="alert" className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
+            {[
+              avisoDeRepetidas(nota),
+              semModelo.length > 0 &&
+                `A nota não diz o modelo de ${semModelo.join(', ')}. Registre na aba Registrar.`,
+            ]
+              .filter(Boolean)
+              .join(' ')}
           </p>
         )}
         {erro && (
@@ -192,14 +206,19 @@ export default function EntradaPorNota() {
                 />
               </label>
             </div>
-            <button
-              type="button"
-              disabled={salvando || !conferidas.length || !quem.trim() || !data}
-              onClick={registrar}
-              className={BOTAO}
-            >
-              {salvando ? 'Registrando...' : `Registrar conferidas (${conferidas.length})`}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={salvando || !conferidas.length || !quem.trim() || !data}
+                onClick={registrar}
+                className={BOTAO}
+              >
+                {salvando ? 'Registrando...' : `Registrar conferidas (${conferidas.length})`}
+              </button>
+              <button type="button" disabled={salvando} onClick={aoCancelar} className={BOTAO_CLARO}>
+                Cancelar
+              </button>
+            </div>
           </div>
         </>
       )}

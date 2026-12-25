@@ -139,3 +139,46 @@ export async function guardarNota(nota: NotaLida, maquinas: MaquinaNaNota[]) {
   });
   return { novas: (data as number) ?? 0, erro: error ? mensagemDeErro(error) : '' };
 }
+
+export interface Registro {
+  serie: string;
+  situacao: Maquina['situacao'];
+  unidade: string | null;
+  serie_movimentacoes: {
+    id: string;
+    operacao: Operacao;
+    status: Status;
+    descartado_em: string | null;
+  }[];
+}
+
+export async function buscarRegistros(series: string[]): Promise<Record<string, Registro>> {
+  if (!supabase || !series.length) return {};
+  const { data } = await supabase
+    .from('serie_maquinas')
+    .select('serie, situacao, unidade, serie_movimentacoes(id, operacao, status, descartado_em)')
+    .in('serie', series)
+    .returns<Registro[]>();
+  return Object.fromEntries((data ?? []).map((r) => [r.serie, r]));
+}
+
+// Por que esta série não pode ser registrada de novo. Vazio = pode.
+export function motivoDeRepetida(r: Registro | undefined, operacao: Operacao, corrigindo?: string) {
+  if (!r) return '';
+  const entra = operacao === 'Entrada' || operacao === 'Saldo inicial';
+  if (entra && r.situacao === 'em_estoque') return `já está em estoque em ${r.unidade}`;
+  if (!entra && r.situacao === 'saiu') return 'já saiu do estoque';
+  const pendente = r.serie_movimentacoes.some(
+    (m) =>
+      m.id !== corrigindo &&
+      m.operacao === operacao &&
+      m.status !== 'APROVADO' &&
+      !m.descartado_em
+  );
+  return pendente ? 'já está em Pendências; corrija por lá' : '';
+}
+
+export const avisoDeRepetidas = (nota: NotaLida) =>
+  nota.repetidas.length
+    ? `Atenção: a nota repete ${nota.repetidas.length === 1 ? 'a série' : 'as séries'} ${nota.repetidas.join(', ')}. Cada uma entra uma vez só.`
+    : '';
