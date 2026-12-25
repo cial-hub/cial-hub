@@ -6,6 +6,7 @@ import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje, formatarData } from '@/components
 import { LOJAS, useLoja } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
 import { Maquina, baixarPlanilha, buscarModelos, descreverSituacao, mensagemDeErro } from './comum';
+import { CampoQuem } from './Pessoas';
 
 const CHAVE_QUEM = 'cial-series-quem';
 const LIMITE = 1000;
@@ -297,10 +298,7 @@ function useAcerto() {
           Data
           <input required type="date" value={data} onChange={(e) => setData(e.target.value)} className={CAMPO} />
         </label>
-        <label className={rotulo}>
-          Quem está registrando
-          <input required maxLength={60} value={quem} onChange={(e) => setQuem(e.target.value)} className={CAMPO} />
-        </label>
+        <CampoQuem rotulo="Quem está registrando" valor={quem} aoMudar={setQuem} />
         <label className={rotulo}>
           Observação (opcional)
           <input maxLength={300} value={observacao} onChange={(e) => setObservacao(e.target.value)} className={CAMPO} />

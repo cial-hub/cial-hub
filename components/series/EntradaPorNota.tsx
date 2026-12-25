@@ -17,6 +17,7 @@ import {
   guardarNota,
   mensagemDeErro,
 } from './comum';
+import { CampoQuem } from './Pessoas';
 import { COR_DA_TROCA } from './TrocaDeChassi';
 
 const CHAVE_QUEM = 'cial-series-quem';
@@ -291,15 +292,7 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
 
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
             <div className="grid sm:grid-cols-2 gap-4">
-              <label className="block text-sm font-medium text-slate-700">
-                Quem conferiu
-                <input
-                  maxLength={60}
-                  value={quem}
-                  onChange={(e) => setQuem(e.target.value)}
-                  className={CAMPO}
-                />
-              </label>
+              <CampoQuem rotulo="Quem conferiu" valor={quem} aoMudar={setQuem} />
               <label className="block text-sm font-medium text-slate-700">
                 Data da entrada
                 <input

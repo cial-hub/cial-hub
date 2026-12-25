@@ -11,6 +11,7 @@ import {
   descreverUnidade,
   mensagemDeErro,
 } from './comum';
+import { CampoQuem } from './Pessoas';
 import FormularioDeSerie from './FormularioDeSerie';
 
 const LIMITE = 100;
@@ -94,16 +95,8 @@ export default function Pendencias() {
             </p>
             <p className="mt-2">{m.observacao}</p>
             {descartando === m.id ? (
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <input
-                  autoFocus
-                  aria-label="Quem está descartando"
-                  placeholder="Seu nome"
-                  maxLength={60}
-                  value={quem}
-                  onChange={(e) => setQuem(e.target.value)}
-                  className="px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-900"
-                />
+              <div className="mt-3 flex flex-wrap items-end gap-2">
+                <CampoQuem rotulo="Quem está descartando" valor={quem} aoMudar={setQuem} />
                 <button
                   type="button"
                   disabled={!quem.trim()}
