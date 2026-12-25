@@ -14,6 +14,7 @@ import {
   descreverUnidade,
   nomeDaFonte,
 } from './comum';
+import { EtiquetaDeLiberada } from './LiberarRepetida';
 import { EtiquetaDeTroca } from './TrocaDeChassi';
 
 const LIMITE = 100;
@@ -163,6 +164,11 @@ function Historico({ maquinaId }: { maquinaId: string }) {
           <strong>{m.operacao}</strong> em {formatarData(m.data_movimento)} •{' '}
           {descreverUnidade(m)} • NF {m.nf_numero ?? 'não informada'} •{' '}
           {m.descartado_em ? 'Descartado' : m.status}
+          {m.liberacao && (
+            <span className="block my-1">
+              <EtiquetaDeLiberada /> {m.observacao}
+            </span>
+          )}
           {m.troca && (
             <span className="block my-1">
               <EtiquetaDeTroca nota={m.serie_fonte} plaqueta={m.serie_maquinas?.serie ?? ''} />

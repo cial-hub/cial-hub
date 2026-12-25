@@ -20,10 +20,12 @@ import {
   buscarRegistros,
   mensagemDeErro,
   motivoDeRepetida,
+  podeSerLiberada,
   Trocas,
   buscarTrocas,
   textoPadrao,
 } from './comum';
+import LiberarRepetida, { Liberacao } from './LiberarRepetida';
 import { CampoQuem } from './Pessoas';
 import { COR_DA_TROCA } from './TrocaDeChassi';
 
@@ -74,6 +76,7 @@ export default function FormularioDeSerie({
   const [registros, setRegistros] = useState<Record<string, Registro>>({});
   const [trocas, setTrocas] = useState<Trocas>({});
   const [troca, setTroca] = useState(false);
+  const [liberacao, setLiberacao] = useState<Liberacao | null>(null);
   const [avisoDaNota, setAvisoDaNota] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
@@ -90,12 +93,24 @@ export default function FormularioDeSerie({
   const duvidosa = /[OISB]/i.test(serie);
 
   const serieLimpa = serie.replace(/\s/g, '').toUpperCase();
-  const repetida = motivoDeRepetida(registros[serieLimpa], operacao, corrigir?.id);
+  const registro = registros[serieLimpa];
+  const repetida = motivoDeRepetida(registro, operacao, corrigir?.id);
+  const bloqueada = Boolean(repetida) && !liberacao;
+  // A liberação vale para uma série em uma operação
+  useEffect(() => setLiberacao(null), [serieLimpa, operacao]);
 
   // A plaqueta tem um número e a fonte outro: só vale se a pessoa confirmar a troca de chassi
   const fonteLimpa = serieFonte.replace(/\s/g, '').toUpperCase();
   const difere = Boolean(fonte && fonteLimpa) && serieLimpa.length >= 9 && fonteLimpa !== serieLimpa;
   const trocaConhecida = difere && trocas[fonteLimpa]?.plaqueta.toUpperCase() === serieLimpa;
+
+  // O modelo desta série, pelo registro já conferido ou pela nota
+  const modeloDaSerie = registro?.modelo_confirmado
+    ? registro.modelo
+    : fonteLimpa === serieLimpa
+      ? modeloFonte
+      : '';
+  const outroModelo = Boolean(modelo.trim() && modeloDaSerie) && !mesmoTexto(modelo, modeloDaSerie);
 
   // Uma série não pode ser registrada duas vezes: avisa antes de enviar
   useEffect(() => {
@@ -293,7 +308,7 @@ export default function FormularioDeSerie({
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
-    if (!supabase || salvando || repetida) return;
+    if (!supabase || salvando || bloqueada) return;
     setSalvando(true);
     setErro('');
     localStorage.setItem(CHAVE_QUEM, quem.trim());
@@ -314,6 +329,7 @@ export default function FormularioDeSerie({
       p_observacao: observacao,
       p_quem: quem,
       p_corrigir: corrigir?.id ?? null,
+      p_liberacao: liberacao?.id ?? null,
       p_troca: difere && (troca || trocaConhecida),
     });
     setSalvando(false);
@@ -487,10 +503,35 @@ export default function FormularioDeSerie({
             />
           </label>
         </div>
-        {repetida && (
+        {outroModelo && (
           <p role="alert" className="text-sm font-semibold text-red-900 bg-red-50 border border-red-300 rounded-lg p-3">
-            Número repetido: a série {serieLimpa} {repetida}.
+            Modelo não compatível: a série {serieLimpa} é de {modeloDaSerie}, não de{' '}
+            {modelo.trim().toUpperCase()}.
           </p>
+        )}
+        {repetida && (
+          <div className="bg-red-50 border border-red-300 rounded-lg p-3 space-y-3">
+            <p role="alert" className="text-sm font-semibold text-red-900">
+              Número repetido: a série {serieLimpa} {repetida}.
+            </p>
+            {liberacao ? (
+              <p role="status" className="text-sm font-semibold text-emerald-900">
+                Liberado por {liberacao.quem}. Registre em até 15 minutos.
+              </p>
+            ) : (
+              podeSerLiberada(registro, operacao) &&
+              (outroModelo ? (
+                <p className="text-sm text-red-900">Corrija o modelo antes de pedir a liberação.</p>
+              ) : (
+                <LiberarRepetida
+                  key={`${serieLimpa} ${operacao}`}
+                  serie={serieLimpa}
+                  operacao={operacao}
+                  aoLiberar={setLiberacao}
+                />
+              ))
+            )}
+          </div>
         )}
         {difere && (
           <div className={`rounded-lg border border-l-8 p-3 space-y-2 ${COR_DA_TROCA}`}>
@@ -580,7 +621,7 @@ export default function FormularioDeSerie({
               {maquinas.map((m) => {
                 const motivo = motivoDeRepetida(registros[m.serie], operacao, corrigir?.id);
                 return (
-                  <option key={m.serie} value={m.serie} disabled={Boolean(motivo)}>
+                  <option key={m.serie} value={m.serie}>
                     {m.serie} • {m.modelo || 'modelo não informado'}
                     {motivo && ` (${motivo})`}
                   </option>
@@ -713,7 +754,7 @@ export default function FormularioDeSerie({
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={salvando || Boolean(repetida)} className={BOTAO}>
+          <button type="submit" disabled={salvando || bloqueada} className={BOTAO}>
             {salvando ? 'Conferindo...' : 'Conferir e registrar'}
           </button>
           <button
