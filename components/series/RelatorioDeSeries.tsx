@@ -6,6 +6,7 @@ import { BOTAO_CLARO, CAMPO, diaDeHoje, formatarData } from '@/components/oficin
 import { LOJAS } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
 import { COLUNAS_MOVIMENTACAO, DE_PARCEIRO, Movimentacao, OPERACOES, baixarPlanilha, descreverUnidade } from './comum';
+import { EtiquetaDeLiberada } from './LiberarRepetida';
 import { EtiquetaDeTroca } from './TrocaDeChassi';
 
 // O Supabase devolve no máximo 1000 linhas por vez
@@ -166,6 +167,11 @@ export default function RelatorioDeSeries() {
                     {m.operacao} • {descreverUnidade(m)}
                   </strong>{' '}
                   • {formatarData(m.data_movimento)} • NF {m.nf_numero ?? 'não informada'}
+                  {m.liberacao && (
+                    <span className="block my-1">
+                      <EtiquetaDeLiberada />
+                    </span>
+                  )}
                   {m.troca && (
                     <span className="block my-1">
                       <EtiquetaDeTroca nota={m.serie_fonte} plaqueta={serieDe(m)} />

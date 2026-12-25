@@ -92,7 +92,7 @@ export default function RedefinirSenha() {
             <div className="space-y-4">
               <p role="status" className="text-slate-700">
                 {loja === GERENTE.nome
-                  ? 'Senha do gerente gravada. Ela só libera o arquivo do pedido para a fábrica.'
+                  ? 'Senha do gerente gravada. Ela libera o arquivo do pedido para a fábrica e o número de série repetido.'
                   : `Senha da loja ${loja} gravada. Avise a loja: quem já estava usando vai precisar entrar de novo com a senha nova.`}
               </p>
               <button

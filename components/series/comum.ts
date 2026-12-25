@@ -57,6 +57,7 @@ export interface Movimentacao {
   origem_dado: string | null;
   quem: string | null;
   troca: boolean;
+  liberacao: string | null;
   descartado_em: string | null;
   serie_maquinas: { serie: string; modelo: string } | null;
 }
@@ -64,7 +65,7 @@ export interface Movimentacao {
 export const COLUNAS_MAQUINA = 'id, modelo, serie, situacao, unidade, modelo_confirmado';
 export const COLUNAS_MOVIMENTACAO =
   'id, operacao, unidade_origem, unidade_destino, nf_numero, nf_chave, data_movimento, status, observacao, ' +
-  'modelo_lido, serie_fonte, modelo_fonte, origem_dado, quem, troca, descartado_em, serie_maquinas(serie, modelo)';
+  'modelo_lido, serie_fonte, modelo_fonte, origem_dado, quem, troca, liberacao, descartado_em, serie_maquinas(serie, modelo)';
 
 export function descreverSituacao(m: Pick<Maquina, 'situacao' | 'unidade'>) {
   if (m.situacao === 'em_estoque') return `Em estoque em ${m.unidade}`;
@@ -152,6 +153,8 @@ export async function guardarNota(nota: NotaLida, maquinas: MaquinaNaNota[]) {
 
 export interface Registro {
   serie: string;
+  modelo: string;
+  modelo_confirmado: boolean;
   situacao: Maquina['situacao'];
   unidade: string | null;
   serie_movimentacoes: {
@@ -166,10 +169,16 @@ export async function buscarRegistros(series: string[]): Promise<Record<string, 
   if (!supabase || !series.length) return {};
   const { data } = await supabase
     .from('serie_maquinas')
-    .select('serie, situacao, unidade, serie_movimentacoes(id, operacao, status, descartado_em)')
+    .select('serie, modelo, modelo_confirmado, situacao, unidade, serie_movimentacoes(id, operacao, status, descartado_em)')
     .in('serie', series)
     .returns<Registro[]>();
   return Object.fromEntries((data ?? []).map((r) => [r.serie, r]));
+}
+
+// Repetida no estoque: o gerente pode liberar com a senha dele
+export function podeSerLiberada(r: Registro | undefined, operacao: Operacao) {
+  const entra = operacao === 'Entrada' || operacao === 'Saldo inicial';
+  return r?.situacao === (entra ? 'em_estoque' : 'saiu');
 }
 
 // Por que esta série não pode ser registrada de novo. Vazio = pode.
