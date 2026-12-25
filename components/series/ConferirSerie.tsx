@@ -1,11 +1,14 @@
 'use client';
 
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import { FileUp } from 'lucide-react';
-import { BOTAO, BOTAO_CLARO, CAMPO, formatarData } from '@/components/oficina/comum';
+import { BOTAO_CLARO, CAMPO, formatarData } from '@/components/oficina/comum';
 import { lerNota, maquinasDaNota } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
 import { Conferencia, buscarModelos, guardarNota } from './comum';
+
+// As séries da STIHL têm 9 números; antes disso a pessoa ainda está digitando
+const SERIE_MINIMA = 9;
 
 const VERDE = 'bg-emerald-50 border-emerald-600 text-emerald-900';
 const VERMELHO = 'bg-red-50 border-red-600 text-red-900';
@@ -44,20 +47,46 @@ export default function ConferirSerie() {
   const [buscando, setBuscando] = useState(false);
   const [lendo, setLendo] = useState(false);
   const [lidas, setLidas] = useState<string[]>([]);
+  const [tentativa, setTentativa] = useState(0);
+  const campoSerie = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     buscarModelos().then(setModelos);
   }, []);
 
-  async function conferir(e?: FormEvent) {
-    e?.preventDefault();
-    if (!supabase || buscando || !serie.trim()) return;
-    setBuscando(true);
+  // Confere sozinho enquanto a pessoa digita ou o leitor de código de barras escreve
+  useEffect(() => {
+    const limpa = serie.replace(/\s/g, '');
     setErro('');
-    const { data, error } = await supabase.rpc('serie_conferir', { p_serie: serie, p_modelo: modelo });
-    setBuscando(false);
-    setConferencia(error ? null : { dados: data as Conferencia, modelo: modelo.trim() });
-    if (error) setErro('Não foi possível conferir. Confira a internet e tente de novo.');
+    if (limpa.length < SERIE_MINIMA) {
+      setConferencia(null);
+      setBuscando(false);
+      return;
+    }
+    let cancelado = false;
+    setBuscando(true);
+    const espera = setTimeout(async () => {
+      if (!supabase) return;
+      const { data, error } = await supabase.rpc('serie_conferir', {
+        p_serie: limpa,
+        p_modelo: modelo,
+      });
+      if (cancelado) return;
+      setBuscando(false);
+      setConferencia(error ? null : { dados: data as Conferencia, modelo: modelo.trim() });
+      if (error) setErro('Não foi possível conferir. Confira a internet e tente de novo.');
+    }, 250);
+    return () => {
+      cancelado = true;
+      clearTimeout(espera);
+    };
+  }, [serie, modelo, tentativa]);
+
+  // Enter (o leitor manda um no fim) confere de novo e deixa a série pronta para a próxima
+  function aoTeclarEnter(e: FormEvent) {
+    e.preventDefault();
+    setTentativa((t) => t + 1);
+    campoSerie.current?.select();
   }
 
   async function adicionarNotas(e: ChangeEvent<HTMLInputElement>) {
@@ -80,6 +109,7 @@ export default function ConferirSerie() {
       setLidas((l) => [...l, texto]);
     }
     setLendo(false);
+    setTentativa((t) => t + 1);
   }
 
   const resposta = conferencia && explicar(conferencia.dados, conferencia.modelo);
@@ -87,7 +117,7 @@ export default function ConferirSerie() {
   return (
     <section className="max-w-2xl space-y-4">
       <form
-        onSubmit={conferir}
+        onSubmit={aoTeclarEnter}
         className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4"
       >
         <datalist id="modelos-conferir">
@@ -99,37 +129,31 @@ export default function ConferirSerie() {
           <label className="block text-sm font-medium text-slate-700">
             Número de série
             <input
-              required
+              ref={campoSerie}
               autoFocus
               autoComplete="off"
               spellCheck={false}
               maxLength={40}
               value={serie}
-              onChange={(e) => {
-                setSerie(e.target.value);
-                setConferencia(null);
-              }}
+              onChange={(e) => setSerie(e.target.value)}
               className={`${CAMPO} !text-xl !font-bold tracking-wider`}
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">
-            Modelo da máquina (opcional)
+            Comparar com o modelo (opcional)
             <input
               list="modelos-conferir"
               autoComplete="off"
               maxLength={40}
               value={modelo}
-              onChange={(e) => {
-                setModelo(e.target.value);
-                setConferencia(null);
-              }}
+              onChange={(e) => setModelo(e.target.value)}
               placeholder="Ex.: FS 221"
               className={`${CAMPO} !text-xl !font-bold`}
             />
           </label>
         </div>
-        <button type="submit" disabled={buscando} className={BOTAO}>
-          {buscando ? 'Conferindo...' : 'Conferir'}
+        <button type="submit" className="sr-only">
+          Conferir
         </button>
         {erro && (
           <p role="alert" className="text-sm text-red-700">
@@ -138,10 +162,24 @@ export default function ConferirSerie() {
         )}
       </form>
 
+      {buscando && !conferencia && <p className="text-slate-500">Procurando a série...</p>}
+
       {conferencia && resposta && (
-        <div role="status" className={`rounded-xl border border-l-8 p-5 ${resposta.cor}`}>
-          <h2 className="text-2xl font-bold">{conferencia.dados.resultado}</h2>
-          <p className="mt-1 text-lg">{resposta.texto}</p>
+        <div
+          role="status"
+          className={`rounded-xl border border-l-8 p-5 ${resposta.cor} ${buscando ? 'opacity-50' : ''}`}
+        >
+          {conferencia.dados.resultado === 'IDENTIFICADA' ? (
+            <>
+              <p className="text-sm font-semibold">Modelo da máquina</p>
+              <h2 className="text-4xl font-bold">{conferencia.dados.fontes[0].modelo}</h2>
+            </>
+          ) : (
+            <>
+              <h2 className="text-2xl font-bold">{conferencia.dados.resultado}</h2>
+              <p className="mt-1 text-lg">{resposta.texto}</p>
+            </>
+          )}
           {conferencia.dados.fontes.length > 0 && (
             <ul className="mt-3 text-sm space-y-1">
               {conferencia.dados.fontes.map((f, i) => (
