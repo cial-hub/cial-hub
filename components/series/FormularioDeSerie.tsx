@@ -4,7 +4,7 @@ import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Copy, FileUp } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje, mesmoTexto } from '@/components/oficina/comum';
 import { LOJAS, lojaDoCnpj, useLoja } from '@/lib/lojas';
-import { NotaLida, acharModelo, lerNota, modeloDoItem, temSerie } from '@/lib/nfe';
+import { MaquinaNaNota, NotaLida, lerNota, maquinasDaNota, modeloDoItem } from '@/lib/nfe';
 import { supabase } from '@/lib/supabase';
 import {
   CORES,
@@ -13,9 +13,13 @@ import {
   OPERACOES,
   Operacao,
   Conferencia,
+  Registro,
   Status,
+  avisoDeRepetidas,
   buscarModelos,
+  buscarRegistros,
   mensagemDeErro,
+  motivoDeRepetida,
   textoPadrao,
 } from './comum';
 
@@ -32,9 +36,11 @@ interface Resultado {
 export default function FormularioDeSerie({
   corrigir,
   aoTerminar,
+  aoCancelar,
 }: {
   corrigir?: Movimentacao;
   aoTerminar?: () => void;
+  aoCancelar?: () => void;
 }) {
   const loja = useLoja();
   const [operacao, setOperacao] = useState<Operacao>(corrigir?.operacao ?? 'Entrada');
@@ -59,6 +65,8 @@ export default function FormularioDeSerie({
   const [modelos, setModelos] = useState<string[]>([]);
   const [nota, setNota] = useState<NotaLida | null>(null);
   const [item, setItem] = useState(-1);
+  const [maquinas, setMaquinas] = useState<MaquinaNaNota[]>([]);
+  const [registros, setRegistros] = useState<Record<string, Registro>>({});
   const [avisoDaNota, setAvisoDaNota] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
@@ -74,22 +82,61 @@ export default function FormularioDeSerie({
     modelo.trim() && modelos.length > 0 && !modelos.some((m) => mesmoTexto(m, modelo));
   const duvidosa = /[OISB]/i.test(serie);
 
-  // Nota da STIHL com a lista de séries: acha o modelo pela série da plaqueta
+  const serieLimpa = serie.replace(/\s/g, '').toUpperCase();
+  const repetida = motivoDeRepetida(registros[serieLimpa], operacao, corrigir?.id);
+
+  // Uma série não pode ser registrada duas vezes: avisa antes de enviar
   useEffect(() => {
-    const limpa = serie.replace(/\s/g, '');
-    if (!nota?.numeradas.length) return;
-    const achada = nota.numeradas.find((m) => m.serie === limpa);
-    setFonte(achada ? 'nota_fiscal' : '');
-    setSerieFonte(achada?.serie ?? '');
-    setModeloFonte(achada?.modelo ?? '');
+    if (serieLimpa.length < 5) return;
+    let cancelado = false;
+    const espera = setTimeout(async () => {
+      const achados = await buscarRegistros([serieLimpa]);
+      if (!cancelado) setRegistros((r) => ({ ...r, ...achados }));
+    }, 300);
+    return () => {
+      cancelado = true;
+      clearTimeout(espera);
+    };
+  }, [serieLimpa]);
+
+  // Série e modelo vêm da nota; a pessoa confere na plaqueta e marca a caixa
+  function usarMaquina(m: MaquinaNaNota) {
+    setSerie(m.serie);
+    setModelo(m.modelo);
+    setLeituraOk(false);
+    setFonte('nota_fiscal');
+    setSerieFonte(m.serie);
+    setModeloFonte(m.modelo);
     setAvisoDaNota(
-      achada
-        ? `A série está na nota como ${achada.modelo}.`
-        : limpa.length >= 9
-          ? 'Esta série não está na lista desta nota. Confira a plaqueta e a nota.'
-          : `A nota lista ${nota.numeradas.length} séries. Digite a série da plaqueta para procurar.`
+      m.modelo
+        ? `Preenchi a série ${m.serie} e o modelo ${m.modelo} pela nota. Confira na plaqueta.`
+        : `Preenchi a série ${m.serie} pela nota, mas ela não diz o modelo. Digite o modelo.`
     );
-  }, [nota, serie]);
+  }
+
+  function aoDigitarSerie(valor: string) {
+    setSerie(valor);
+    setLeituraOk(false);
+    if (nota && maquinas.length > 1) {
+      const limpa = valor.replace(/\s/g, '');
+      const achada = maquinas.find((m) => m.serie === limpa);
+      setFonte(achada ? 'nota_fiscal' : '');
+      setSerieFonte(achada?.serie ?? '');
+      setModeloFonte(achada?.modelo ?? '');
+      setAvisoDaNota(
+        achada
+          ? `A série está na nota${achada.modelo && ` como ${achada.modelo}`}.`
+          : limpa.length >= 9
+            ? 'Esta série não está nesta nota. Confira a plaqueta e a nota.'
+            : ''
+      );
+    } else if (!nota && !corrigir && avisoDaNota) {
+      setFonte('');
+      setSerieFonte('');
+      setModeloFonte('');
+      setAvisoDaNota('');
+    }
+  }
 
   // Sem nota aberta, procura a série nas notas já lidas (aba Conferir)
   useEffect(() => {
@@ -121,6 +168,8 @@ export default function FormularioDeSerie({
     if (!arquivo) return;
     const lida = lerNota(await arquivo.text());
     setNota(lida);
+    setItem(-1);
+    setMaquinas([]);
     if (!lida) {
       setAvisoDaNota('Este arquivo não é o XML de uma NF-e.');
       return;
@@ -128,50 +177,80 @@ export default function FormularioDeSerie({
     setNf(lida.numero);
     setChave(lida.chave);
     setAvisoDaNota('');
+    // O que veio da nota anterior sai; o que a pessoa digitou da plaqueta fica
+    const digitada = serieLimpa && !maquinas.some((m) => m.serie === serieLimpa);
+    if (serieLimpa && !digitada) {
+      setSerie('');
+      setModelo('');
+    }
+    if (!digitada) setLeituraOk(false);
+    setFonte('');
+    setSerieFonte('');
+    setModeloFonte('');
     // Quem emitiu e quem recebeu dizem a operação. Na correção vale o que já estava.
     const de = lojaDoCnpj(lida.emitente);
     const para = lojaDoCnpj(lida.destinatario);
+    let qual = operacao;
     if (!corrigir && (de || para)) {
-      setOperacao(de && para && de !== para ? 'Transferência' : de ? 'Saída' : 'Entrada');
+      qual = de && para && de !== para ? 'Transferência' : de ? 'Saída' : 'Entrada';
+      setOperacao(qual);
       if (!loja) setUnidade(de ?? para ?? '');
       if (de && para) setDestino(para);
     }
-    // Nota da STIHL: a série digitada é procurada na lista (efeito acima)
-    if (lida.numeradas.length) return;
-    // Óleo, peça e acessório não têm modelo do catálogo: sobra a máquina
-    const maquinas = lida.itens.flatMap((i, n) => (acharModelo(i.descricao, modelos) ? [n] : []));
-    const unico = lida.itens.length === 1 ? 0 : maquinas.length === 1 ? maquinas[0] : -1;
-    setItem(unico);
-    if (unico >= 0) escolherItem(lida, unico);
+    const lista = maquinasDaNota(lida, modelos);
+    setMaquinas(lista);
+    if (!lista.length) {
+      // Sem série escrita: pelo menos o modelo dá para aproveitar
+      const comModelo = lida.itens.flatMap((i, n) => (modeloDoItem(i.descricao, modelos) ? [n] : []));
+      if (comModelo.length === 1) escolherItem(lida, comModelo[0]);
+      else setAvisoDaNota('Não achei número de série nesta nota. Digite o da plaqueta.');
+      return;
+    }
+    const achados = await buscarRegistros(lista.map((m) => m.serie));
+    setRegistros((r) => ({ ...r, ...achados }));
+    // Quem já digitou a série da plaqueta fica com ela, e a nota serve para comparar
+    if (digitada) {
+      const igual = lista.find((m) => m.serie === serieLimpa);
+      const base = igual ?? (lista.length === 1 ? lista[0] : null);
+      setFonte(base ? 'nota_fiscal' : '');
+      setSerieFonte(base?.serie ?? '');
+      setModeloFonte(base?.modelo ?? '');
+      setAvisoDaNota(
+        igual
+          ? `A série está na nota${igual.modelo && ` como ${igual.modelo}`}.`
+          : `A série digitada não está nesta nota${base ? `, que traz ${base.serie}` : ''}.`
+      );
+      return;
+    }
+    usarProxima(lista, achados, qual);
   }
 
-  // Só preenche o que está escrito na nota, mesmo que seja diferente da plaqueta
+  // A primeira da nota que ainda não foi registrada
+  function usarProxima(
+    lista: MaquinaNaNota[],
+    achados: Record<string, Registro>,
+    qual: Operacao
+  ) {
+    const livre = lista.find((m) => !motivoDeRepetida(achados[m.serie], qual));
+    if (livre) usarMaquina(livre);
+    else setAvisoDaNota('Todas as séries desta nota já foram registradas.');
+  }
+
   function escolherItem(lida: NotaLida, indice: number) {
-    const escolhido = lida.itens[indice];
-    const achado = modeloDoItem(escolhido.descricao, modelos);
-    const naNota =
-      temSerie(escolhido.texto, serie) ||
-      (lida.itens.length === 1 && temSerie(lida.complemento, serie));
-    const { series } = escolhido;
+    const achado = modeloDoItem(lida.itens[indice].descricao, modelos);
     setItem(indice);
     setFonte('nota_fiscal');
+    setModelo((atual) => (atual.trim() ? atual : (achado ?? '')));
     setModeloFonte(achado ?? '');
-    setSerieFonte(naNota ? serie.trim() : series.length === 1 ? series[0] : '');
+    setSerieFonte('');
     setAvisoDaNota(
-      [
-        achado ? `Modelo na nota: ${achado}.` : 'Não reconheci o modelo neste item. Digite abaixo.',
-        naNota
-          ? 'A série da plaqueta aparece na nota.'
-          : series.length
-            ? `Série (lote) na nota: ${series.join(', ')}. Compare com a plaqueta.`
-            : 'Não achei a série neste item. Confira na nota ou use outra fonte.',
-      ].join(' ')
+      `${achado ? `Modelo na nota: ${achado}.` : 'Não reconheci o modelo neste item.'} A nota não traz o número de série. Digite o da plaqueta e use outra fonte, se tiver.`
     );
   }
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
-    if (!supabase || salvando) return;
+    if (!supabase || salvando || repetida) return;
     setSalvando(true);
     setErro('');
     localStorage.setItem(CHAVE_QUEM, quem.trim());
@@ -212,16 +291,22 @@ export default function FormularioDeSerie({
   }
 
   // Mantém operação, unidade e nota: a mesma NF costuma ter várias máquinas
-  function proxima() {
+  async function proxima() {
     setResultado(null);
     setSerie('');
     setModelo('');
     setLeituraOk(false);
+    setFonte('');
     setSerieFonte('');
     setModeloFonte('');
     setObservacao('');
     setItem(-1);
     setAvisoDaNota('');
+    if (maquinas.length) {
+      const achados = await buscarRegistros(maquinas.map((m) => m.serie));
+      setRegistros(achados);
+      usarProxima(maquinas, achados, operacao);
+    }
   }
 
   if (resultado) {
@@ -329,16 +414,7 @@ export default function FormularioDeSerie({
               spellCheck={false}
               maxLength={40}
               value={serie}
-              onChange={(e) => {
-                setSerie(e.target.value);
-                setLeituraOk(false);
-                if (!nota && !corrigir && avisoDaNota) {
-                  setFonte('');
-                  setSerieFonte('');
-                  setModeloFonte('');
-                  setAvisoDaNota('');
-                }
-              }}
+              onChange={(e) => aoDigitarSerie(e.target.value)}
               className={`${CAMPO} !text-xl !font-bold tracking-wider`}
             />
           </label>
@@ -356,6 +432,11 @@ export default function FormularioDeSerie({
             />
           </label>
         </div>
+        {repetida && (
+          <p role="alert" className="text-sm font-semibold text-red-900 bg-red-50 border border-red-300 rounded-lg p-3">
+            Número repetido: a série {serieLimpa} {repetida}.
+          </p>
+        )}
         {duvidosa && (
           <p className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
             A série tem letra que se confunde com número (O e 0, I e 1, S e 5, B e 8). Confira na
@@ -374,7 +455,7 @@ export default function FormularioDeSerie({
             onChange={(e) => setLeituraOk(e.target.checked)}
             className="mt-0.5 w-5 h-5 accent-orange-600"
           />
-          A série está legível, completa e igual à plaqueta
+          Conferi na plaqueta: a série está legível, completa e igual, e o modelo é este
         </label>
       </section>
 
@@ -387,7 +468,7 @@ export default function FormularioDeSerie({
             <input type="file" accept=".xml,text/xml" onChange={abrirNota} className="sr-only" />
           </label>
         </div>
-        {nota && nota.itens.length > 1 && nota.numeradas.length === 0 && (
+        {nota && nota.itens.length > 1 && maquinas.length === 0 && (
           <label className={rotulo}>
             Qual item da nota é esta máquina?
             <select
@@ -405,6 +486,37 @@ export default function FormularioDeSerie({
               ))}
             </select>
           </label>
+        )}
+        {maquinas.length > 1 && (
+          <label className={rotulo}>
+            Máquinas com série nesta nota ({maquinas.length})
+            <select
+              value={maquinas.some((m) => m.serie === serieLimpa) ? serieLimpa : ''}
+              onChange={(e) => {
+                const m = maquinas.find((x) => x.serie === e.target.value);
+                if (m) usarMaquina(m);
+              }}
+              className={CAMPO}
+            >
+              <option value="" disabled>
+                Escolha a máquina
+              </option>
+              {maquinas.map((m) => {
+                const motivo = motivoDeRepetida(registros[m.serie], operacao, corrigir?.id);
+                return (
+                  <option key={m.serie} value={m.serie} disabled={Boolean(motivo)}>
+                    {m.serie} • {m.modelo || 'modelo não informado'}
+                    {motivo && ` (${motivo})`}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+        )}
+        {nota && nota.repetidas.length > 0 && (
+          <p role="alert" className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
+            {avisoDeRepetidas(nota)}
+          </p>
         )}
         {loja && lojaDaNota && lojaDaNota !== loja && (
           <p role="alert" className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
@@ -528,14 +640,17 @@ export default function FormularioDeSerie({
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={salvando} className={BOTAO}>
+          <button type="submit" disabled={salvando || Boolean(repetida)} className={BOTAO}>
             {salvando ? 'Conferindo...' : 'Conferir e registrar'}
           </button>
-          {corrigir && (
-            <button type="button" onClick={aoTerminar} className={BOTAO_CLARO}>
-              Cancelar
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={salvando}
+            onClick={corrigir ? aoTerminar : aoCancelar}
+            className={BOTAO_CLARO}
+          >
+            Cancelar
+          </button>
         </div>
       </section>
     </form>

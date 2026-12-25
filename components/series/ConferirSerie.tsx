@@ -164,7 +164,7 @@ export default function ConferirSerie() {
     setLidas([]);
     for (const arquivo of arquivos) {
       const nota = lerNota(await arquivo.text());
-      const maquinas = nota ? maquinasDaNota(nota, modelos) : [];
+      const maquinas = nota ? maquinasDaNota(nota, modelos).filter((m) => m.modelo) : [];
       let texto: string;
       if (!nota) texto = `${arquivo.name}: não é o XML de uma NF-e`;
       else if (!maquinas.length) texto = `NF ${nota.numero}: nenhuma série encontrada`;
