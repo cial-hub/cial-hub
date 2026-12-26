@@ -22,6 +22,8 @@ export interface Aba {
   // Linha dos títulos; -1 = a aba começa direto nos dados
   titulo: number;
   colunas: Colunas;
+  // O modelo está só na primeira linha e vale para as séries de baixo
+  emBlocos: boolean;
 }
 
 export interface ItemDaPlanilha {
@@ -112,7 +114,32 @@ const SEM_COLUNAS: Colunas = {
   marca: -1,
 };
 
+// Só o que parece nome de máquina: "MS 162", "AK 30 S", "GR 40.0". Número de série, "CHEG 14/12" e
+// outras anotações voltam vazio.
+export function modeloEscrito(texto: string, modelos: string[]) {
+  const t = texto.toUpperCase().trim();
+  if (!/[A-Z]/.test(t)) return '';
+  const nome = t.replace(/^STIHL\s+/, '');
+  return (
+    modeloDoItem(t, modelos) ??
+    (/^[A-Z]{1,4}[\s-]?\d{1,4}([.,]\d)?(\s?[A-Z]{1,3}(-[A-Z]{1,3})?)?$/.test(nome) ? nome : '')
+  );
+}
+
+// Boa parte das séries sem modelo na própria linha: a planilha é escrita em blocos
+function pareceEmBlocos(linhas: Celula[][], titulo: number, colunas: Colunas, modelos: string[]) {
+  if (colunas.serie < 0 || colunas.modelo < 0) return false;
+  const comSerie = linhas.slice(titulo + 1).filter((l) => seriesDaCelula(l[colunas.serie]).length);
+  const comModelo = comSerie.filter((l) => modeloEscrito(textoDaCelula(l[colunas.modelo]), modelos));
+  return comModelo.length > 0 && comModelo.length <= comSerie.length * 0.75;
+}
+
 export function abrirAba(nome: string, linhas: Celula[][], modelos: string[]): Aba {
+  const aba = acharColunas(nome, linhas, modelos);
+  return { ...aba, emBlocos: pareceEmBlocos(linhas, aba.titulo, aba.colunas, modelos) };
+}
+
+function acharColunas(nome: string, linhas: Celula[][], modelos: string[]): Omit<Aba, 'emBlocos'> {
   const largura = Math.max(0, ...linhas.map((l) => l.length));
   const posicoes = Array.from({ length: largura }, (_, n) => n);
   const abaixo = (linha: number, coluna: number) => linhas.slice(linha + 1).map((l) => l[coluna]);
@@ -198,37 +225,54 @@ export function lerAbas(abas: Aba[], modelos: string[], lojaPadrao: string) {
   const itens = new Map<string, ItemDaPlanilha>();
   const recusadas: Recusada[] = [];
   let outrasMarcas = 0;
+  let doBloco = 0;
+  const foraDaColuna = new Map<string, string>();
   for (const aba of abas) {
     const { colunas } = aba;
     if (colunas.serie < 0) continue;
+    let bloco = '';
     aba.linhas.slice(aba.titulo + 1).forEach((linha, n) => {
       const campo = (c: keyof Colunas) => (colunas[c] < 0 ? '' : textoDaCelula(linha[colunas[c]]));
       const escrito = campo('serie');
-      const modeloEscrito = campo('modelo');
-      if (!escrito && !modeloEscrito) return;
+      const naColuna = campo('modelo');
+      const onde = `${aba.nome}, linha ${aba.titulo + n + 2}`;
+      const series = seriesDaCelula(linha[colunas.serie]);
+      // Série em outra coluna não é lida, mas a pessoa precisa saber que ela existe
+      linha.forEach((c, i) => {
+        if (i === colunas.serie || i === colunas.nf) return;
+        seriesDaCelula(c)
+          .filter((s) => !series.includes(s))
+          .forEach((s) => foraDaColuna.set(s, onde));
+      });
+      const proprio = modeloEscrito(naColuna, modelos);
+      if (proprio) bloco = proprio;
+      if (!escrito && (!naColuna || aba.emBlocos)) return;
       const marca = simples(campo('marca'));
       if (marca && !marca.includes('stihl')) {
         outrasMarcas++;
         return;
       }
-      const onde = `${aba.nome}, linha ${aba.titulo + n + 2}`;
-      const series = seriesDaCelula(linha[colunas.serie]);
       if (!series.length) {
         recusadas.push({
           onde,
-          texto: [modeloEscrito, escrito].filter(Boolean).join(' • '),
+          texto: [naColuna, escrito].filter(Boolean).join(' • '),
           motivo: escrito ? 'a série não tem 9 números; confira na plaqueta' : 'sem número de série',
         });
         return;
       }
+      const soNumero = !/[a-z]/i.test(naColuna);
+      const modelo = proprio || (aba.emBlocos ? bloco : soNumero ? '' : naColuna.toUpperCase());
+      if (!proprio && modelo && aba.emBlocos) doBloco += series.length;
+      // "CHEG 14/12" na coluna do modelo é anotação
+      const anotacao = aba.emBlocos && !proprio && !soNumero ? naColuna : '';
       for (const serie of series) {
         const item: ItemDaPlanilha = {
           serie,
-          modelo: modeloDoItem(modeloEscrito, modelos) ?? modeloEscrito.toUpperCase(),
+          modelo,
           unidade: lojaDoTexto(campo('unidade')) || lojaDoTexto(aba.nome) || lojaPadrao,
           nf: campo('nf'),
           data: dataDoTexto(campo('data')),
-          observacao: campo('observacao'),
+          observacao: [campo('observacao'), anotacao].filter(Boolean).join('. '),
         };
         const antes = itens.get(serie);
         if (antes) {
@@ -246,5 +290,8 @@ export function lerAbas(abas: Aba[], modelos: string[], lojaPadrao: string) {
       }
     });
   }
-  return { itens: Array.from(itens.values()), recusadas, outrasMarcas };
+  const outrasColunas = Array.from(foraDaColuna, ([serie, onde]) => ({ serie, onde })).filter(
+    (o) => !itens.has(o.serie)
+  );
+  return { itens: Array.from(itens.values()), recusadas, outrasMarcas, doBloco, outrasColunas };
 }
