@@ -4,7 +4,18 @@ import { ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Trash2 } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje, formatarData } from '@/components/oficina/comum';
 import { LOJAS, useLoja } from '@/lib/lojas';
-import { Aba, Colunas, Modo, abrirAba, lerAbas, nomesDasColunas } from '@/lib/planilha';
+import {
+  Aba,
+  Colunas,
+  LINHAS_DE_PRODUTO,
+  LOJA_INDEFINIDA,
+  Modo,
+  abrirAba,
+  lerAbas,
+  lerSinais,
+  linhaDoModelo,
+  nomesDasColunas,
+} from '@/lib/planilha';
 import { supabase } from '@/lib/supabase';
 import { Maquina, Registro, baixarPlanilha, buscarModelos, mensagemDeErro } from './comum';
 import { CampoQuem } from './Pessoas';
@@ -117,6 +128,8 @@ export default function EstoqueInicial() {
   const [arquivo, setArquivo] = useState('');
   const [abas, setAbas] = useState<Aba[]>([]);
   const [lojaPadrao, setLojaPadrao] = useState(loja ?? '');
+  // Só a loja que a pessoa escolheu corrige o que já está gravado; a do login é só o ponto de partida
+  const [lojaEscolhida, setLojaEscolhida] = useState(false);
   const [quem, setQuem] = useState('');
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
@@ -160,12 +173,18 @@ export default function EstoqueInicial() {
       },
     ];
   });
-  // A planilha agora traz outro modelo para a mesma série: corrige sem criar outra linha
+  // A planilha agora traz outro modelo, loja ou anotação para a mesma série: corrige sem criar outra
+  // linha. A loja só muda quando a planilha diz qual é.
   const corrigidas = leitura.itens.flatMap((i) => {
     const antes = lancadas.get(i.serie);
-    return antes && i.modelo && i.modelo !== (antes.modelo ?? '')
-      ? [{ ...i, onde: `estava ${antes.modelo ? `como ${antes.modelo}` : 'sem modelo'}` }]
-      : [];
+    if (!antes) return [];
+    const unidade = i.lojaCerta || lojaEscolhida ? i.unidade : '';
+    const mudou = [
+      i.modelo !== (antes.modelo ?? '') && `modelo ${i.modelo}, estava ${antes.modelo ?? 'sem modelo'}`,
+      unidade && unidade !== antes.unidade && `loja ${unidade}, estava ${antes.unidade ?? 'sem loja'}`,
+      i.observacao && i.observacao !== antes.observacao && `anotação ${i.observacao}`,
+    ].filter(Boolean);
+    return mudou.length ? [{ ...i, unidade, onde: mudou.join('; ') }] : [];
   });
   const iguais = repetidas.filter((r) => !corrigidas.some((c) => c.serie === r.serie));
   const noEstoque = novos.flatMap((i) => {
@@ -194,10 +213,15 @@ export default function EstoqueInicial() {
 
   const semLoja = leitura.itens.filter((i) => !i.unidade).length;
   const { semModelo } = leitura;
+  const marcas = new Set(abas.flatMap((a) => Object.values(a.sinais)));
+  const sinais = Array.from(marcas)
+    .map((m) => [m, leitura.itens.filter((i) => i.observacao.split('. ').includes(m)).length] as const)
+    .filter(([, total]) => total);
 
   function fechar() {
     setAbas([]);
     setArquivo('');
+    setLojaEscolhida(false);
     setErro('');
   }
 
@@ -214,8 +238,13 @@ export default function EstoqueInicial() {
     try {
       // Só baixa o leitor de Excel quando alguém abre uma planilha
       const { default: lerExcel } = await import('read-excel-file/browser');
+      const { coresDaPlanilha } = await import('@/lib/coresDaPlanilha');
       const lidas = await lerExcel(escolhido);
-      const abertas = lidas.map((a) => abrirAba(a.sheet, a.data as Aba['linhas'], modelos ?? []));
+      const cores = coresDaPlanilha(await escolhido.arrayBuffer());
+      const abertas = lerSinais(
+        lidas.map((a) => abrirAba(a.sheet, a.data as Aba['linhas'], modelos ?? [])),
+        cores
+      );
       if (abertas.some((a) => a.linhas.length)) {
         setAbas(abertas.filter((a) => a.linhas.length));
         setArquivo(escolhido.name);
@@ -253,7 +282,7 @@ export default function EstoqueInicial() {
       fechar();
       setAviso(
         `Gravado: ${gravacao.data} ${gravacao.data === 1 ? 'máquina nova' : 'máquinas novas'}` +
-          (correcao.data ? ` e ${correcao.data} com o modelo corrigido` : '') +
+          (correcao.data ? ` e ${correcao.data} ${correcao.data === 1 ? 'corrigida' : 'corrigidas'}` : '') +
           '. O estoque não mudou.'
       );
     }
@@ -330,14 +359,25 @@ export default function EstoqueInicial() {
             {leitura.modelos.length > 0 && (
               <div className="rounded-lg border border-slate-200 p-3">
                 <h3 className="text-sm font-bold mb-2">Séries por modelo: confira com o Excel</h3>
-                <ul className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-sm max-h-72 overflow-y-auto">
-                  {leitura.modelos.map((m) => (
-                    <li key={m.modelo} className="flex justify-between gap-2 border-b border-slate-100 py-1">
-                      <strong>{m.modelo}</strong>
-                      <span className="tabular-nums">{m.total}</span>
-                    </li>
-                  ))}
-                </ul>
+                {LINHAS_DE_PRODUTO.map((linha) => {
+                  const lista = leitura.modelos.filter((m) => linhaDoModelo(m.modelo) === linha);
+                  if (!lista.length) return null;
+                  return (
+                    <div key={linha} className="mb-3 last:mb-0">
+                      <h4 className="text-sm font-semibold text-slate-600">
+                        {linha}: {lista.reduce((t, m) => t + m.total, 0)}
+                      </h4>
+                      <ul className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-sm">
+                        {lista.map((m) => (
+                          <li key={m.modelo} className="flex justify-between gap-2 border-b border-slate-100 py-1">
+                            <strong>{m.modelo}</strong>
+                            <span className="tabular-nums">{m.total}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
               </div>
             )}
             {semModelo > 0 && (
@@ -372,16 +412,35 @@ export default function EstoqueInicial() {
                 </ul>
               </details>
             )}
+            {leitura.repetidas.length > 0 && (
+              <CaixaDeRepetidas
+                titulo={`${leitura.repetidas.length} ${
+                  leitura.repetidas.length === 1 ? 'série repetida' : 'séries repetidas'
+                } dentro da planilha; cada uma é gravada uma vez só`}
+                lista={leitura.repetidas}
+              />
+            )}
+            {sinais.length > 0 && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="font-semibold">Marcadas na planilha, para conferir antes de contar como estoque</p>
+                <ul>
+                  {sinais.map(([texto, total]) => (
+                    <li key={texto}>
+                      {texto}: {total}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {corrigidas.length > 0 && (
               <details className="text-sm text-sky-950 bg-sky-50 border border-sky-700 rounded-lg p-3">
                 <summary className="cursor-pointer font-semibold">
-                  {corrigidas.length} já {corrigidas.length === 1 ? 'gravada vai ter' : 'gravadas vão ter'} o modelo
-                  corrigido
+                  {corrigidas.length} já {corrigidas.length === 1 ? 'gravada vai ser corrigida' : 'gravadas vão ser corrigidas'}
                 </summary>
                 <ul className="mt-2 space-y-1">
                   {corrigidas.slice(0, MOSTRAR).map((c) => (
                     <li key={c.serie}>
-                      <strong className="tracking-wider">{c.serie}</strong> passa a {c.modelo}, {c.onde}
+                      <strong className="tracking-wider">{c.serie}</strong> {c.onde}
                     </li>
                   ))}
                   {corrigidas.length > MOSTRAR && <li>e mais {corrigidas.length - MOSTRAR}</li>}
@@ -396,7 +455,7 @@ export default function EstoqueInicial() {
             />
             {iguais.some((r) => r.onde.includes('Mudou')) && (
               <p className="text-sm text-slate-700">
-                Para trocar a loja ou a NF, retire a série da lista abaixo e grave a planilha de novo.
+                Para trocar a NF ou a loja geral, retire a série da lista abaixo e grave a planilha de novo.
               </p>
             )}
             <CaixaDeRepetidas
@@ -424,8 +483,11 @@ export default function EstoqueInicial() {
             )}
             <div className="grid sm:grid-cols-2 gap-4">
               <label className={rotulo}>
-                Loja das linhas que não dizem a loja
-                <select value={lojaPadrao} onChange={(e) => setLojaPadrao(e.target.value)} className={CAMPO}>
+                Loja das pastas que não dizem a loja
+                <select value={lojaPadrao} onChange={(e) => {
+                    setLojaPadrao(e.target.value);
+                    setLojaEscolhida(true);
+                  }} className={CAMPO}>
                   <option value="">Não informada</option>
                   {LOJAS.map((l) => (
                     <option key={l.nome}>{l.nome}</option>
@@ -448,7 +510,7 @@ export default function EstoqueInicial() {
                     : novos.length + corrigidas.length
                       ? `Gravar ${[
                           novos.length && `${novos.length} ${novos.length === 1 ? 'nova' : 'novas'}`,
-                          corrigidas.length && `${corrigidas.length} com modelo corrigido`,
+                          corrigidas.length && `${corrigidas.length} ${corrigidas.length === 1 ? 'corrigida' : 'corrigidas'}`,
                         ]
                           .filter(Boolean)
                           .join(' e ')}`
@@ -507,6 +569,18 @@ function FormaDaAba({ aba, aoMudar }: { aba: Aba; aoMudar: (mudanca: Partial<Aba
           ))}
         </select>
       </label>
+      {aba.modo !== 'fora' && (
+        <label className={rotulo}>
+          Loja das máquinas desta aba
+          <select value={aba.loja} onChange={(e) => aoMudar({ loja: e.target.value })} className={CAMPO}>
+            <option value="">A loja escolhida abaixo</option>
+            {LOJAS.map((l) => (
+              <option key={l.nome}>{l.nome}</option>
+            ))}
+            <option value={LOJA_INDEFINIDA}>Gravar sem loja</option>
+          </select>
+        </label>
+      )}
       {aba.modo === 'lista' && (
         <>
           <div className="grid sm:grid-cols-3 gap-3">

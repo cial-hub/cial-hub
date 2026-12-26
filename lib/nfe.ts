@@ -127,9 +127,12 @@ function modeloStihl(texto: string) {
   const achado = texto
     .toUpperCase()
     .match(
-      /(?:^|[^A-Z0-9])(MSA|MS|FSA|FS|FR|KMA|KM|KA|HTA|HT|HSA|HS|HLA|HL|BGA|BG|BRA|BR|BT|SR|SG|RMA|RM|REA|RE|TS|SHE|SHA|SH)[\s-]*(\d{2,3})(?:\s*(C|D|R|L|T))?(?![A-Z0-9])/
+      /(?:^|[^A-Z0-9])(MSA|MSE|MS|FSA|FSE|FS|FR|KMA|KM|KA|HTA|HT|HSA|HSE|HS|HLA|HL|BGA|BGE|BG|BRA|BR|BT|SR|SGA|SG|RMA|RM|REA|RE|TS|SHE|SHA|SH|ASA|GTA)[\s-]*(\d{2,3})(?:\s*(C|D|R|L|T))?(?![A-Z0-9])/
     );
-  return achado ? [achado[1], achado[2], achado[3]].filter(Boolean).join(' ') : undefined;
+  if (achado) return [achado[1], achado[2], achado[3]].filter(Boolean).join(' ');
+  // "BATERIA AP 300 S", "CARREGADOR AL 101": as letras sozinhas podem ser de uma peça
+  const bateria = texto.toUpperCase().match(/\b(?:BATERIA|CARREGADOR).*?\b(AP|AK|AS|AL|AR)[\s-]*(\d{1,4})(?:\s*(S|L))?(?![A-Z0-9])/);
+  return bateria ? [bateria[1], bateria[2], bateria[3]].filter(Boolean).join(' ') : undefined;
 }
 
 export const modeloDoItem = (texto: string, modelos: string[]) =>

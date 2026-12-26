@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BOTAO_CLARO } from '@/components/oficina/comum';
+import { LINHAS_DE_PRODUTO, linhaDoModelo } from '@/lib/planilha';
 import { supabase } from '@/lib/supabase';
 import { Comparacao, Gravacao, Linha, quando, semModeloValido } from './EstoqueInicial';
 
@@ -97,6 +98,11 @@ export default function PainelDaPlanilha({
           </div>
         ))}
       </dl>
+      <p className="text-sm text-slate-700 mb-3">
+        {LINHAS_DE_PRODUTO.map(
+          (linha) => `${linha}: ${conta((l) => !semModeloValido(l) && linhaDoModelo(l.modelo!) === linha)}`
+        ).join(' • ')}
+      </p>
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-200">
