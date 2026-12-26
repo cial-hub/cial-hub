@@ -11,14 +11,19 @@ import {
   totalDoOrcamento,
 } from '@/lib/orcamento';
 
-const LARANJA: [number, number, number] = [234, 88, 12];
-const MARGEM = 14;
+export const LARANJA: [number, number, number] = [234, 88, 12];
+export const MARGEM = 14;
 
 export function nomeDoPdf(o: Orcamento) {
   return `orcamento-cial-${o.numero}.pdf`;
 }
 
-function cabecalho(doc: jsPDF, o: Orcamento, titulo: string, dados: [string, string | null][]) {
+export function cabecalho(
+  doc: jsPDF,
+  o: Pick<Orcamento, 'unidade'>,
+  titulo: string,
+  dados: [string, string | null][]
+) {
   const largura = doc.internal.pageSize.getWidth();
   doc.setFillColor(...LARANJA);
   doc.rect(0, 0, largura, 26, 'F');
@@ -48,7 +53,7 @@ function cabecalho(doc: jsPDF, o: Orcamento, titulo: string, dados: [string, str
   return y;
 }
 
-function rodape(doc: jsPDF, texto: string) {
+export function rodape(doc: jsPDF, texto: string) {
   const largura = doc.internal.pageSize.getWidth();
   const altura = doc.internal.pageSize.getHeight();
   const paginas = doc.getNumberOfPages();
@@ -60,7 +65,7 @@ function rodape(doc: jsPDF, texto: string) {
   }
 }
 
-function fimDaTabela(doc: jsPDF) {
+export function fimDaTabela(doc: jsPDF) {
   return (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
 }
 
