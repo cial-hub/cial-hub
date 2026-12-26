@@ -12,8 +12,10 @@ import {
   Modo,
   abrirAba,
   lerAbas,
+  lerSinais,
   linhaDoModelo,
   nomesDasColunas,
+  separarCores,
 } from '@/lib/planilha';
 import { supabase } from '@/lib/supabase';
 import { Maquina, Registro, baixarPlanilha, buscarModelos, mensagemDeErro } from './comum';
@@ -42,6 +44,8 @@ export interface Linha {
   nf_numero: string | null;
   data: string | null;
   observacao: string | null;
+  // O que a cor da célula dizia no Excel
+  cor: string | null;
   arquivo: string;
   quem: string;
   situacao: Maquina['situacao'] | null;
@@ -66,6 +70,15 @@ export interface Gravacao {
 
 // Vazio ou só números: a coluna do modelo foi lida errada ou está em branco
 export const semModeloValido = (l: { modelo: string | null }) => !/[A-Z]/i.test(l.modelo ?? '');
+
+// Quantas séries tem cada observação de cor, as da legenda primeiro. Uma série pode ter mais de uma.
+export function contarCores(lista: { cor: string | null }[]) {
+  const totais = new Map<string, number>();
+  lista.forEach((l) => separarCores(l.cor).forEach((c) => totais.set(c, (totais.get(c) ?? 0) + 1)));
+  return Array.from(totais, ([cor, total]) => ({ cor, total })).sort(
+    (a, b) => Number(a.cor.endsWith('sem legenda')) - Number(b.cor.endsWith('sem legenda')) || b.total - a.total
+  );
+}
 
 export const quando = (em: string) =>
   new Date(em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -190,6 +203,7 @@ export default function EstoqueInicial({
       unidade && unidade !== antes.unidade && `loja ${unidade}, estava ${antes.unidade ?? 'sem loja'}`,
       i.semLoja && antes.unidade && `sem loja, estava ${antes.unidade}`,
       i.observacao && i.observacao !== antes.observacao && `anotação ${i.observacao}`,
+      i.cor && i.cor !== antes.cor && `cor ${i.cor}`,
     ].filter(Boolean);
     return mudou.length ? [{ ...i, unidade, sem_loja: i.semLoja, onde: mudou.join('; ') }] : [];
   });
@@ -220,6 +234,7 @@ export default function EstoqueInicial({
 
   const semLoja = leitura.itens.filter((i) => !i.unidade).length;
   const { semModelo } = leitura;
+  const cores = contarCores(leitura.itens);
 
   function fechar() {
     setAbas([]);
@@ -253,7 +268,11 @@ export default function EstoqueInicial({
       // Só baixa o leitor de Excel quando alguém abre uma planilha
       const { default: lerExcel } = await import('read-excel-file/browser');
       const lidas = await lerExcel(escolhido);
-      const abertas = lidas.map((a) => abrirAba(a.sheet, a.data as Aba['linhas'], modelos ?? []));
+      const { coresDaPlanilha } = await import('@/lib/coresDaPlanilha');
+      const abertas = lerSinais(
+        lidas.map((a) => abrirAba(a.sheet, a.data as Aba['linhas'], modelos ?? [])),
+        coresDaPlanilha(await escolhido.arrayBuffer())
+      );
       if (abertas.some((a) => a.linhas.length)) {
         setAbas(abertas.filter((a) => a.linhas.length));
         setArquivo(escolhido.name);
@@ -428,6 +447,12 @@ export default function EstoqueInicial({
                 } dentro da planilha; cada uma é gravada uma vez só`}
                 lista={leitura.repetidas}
               />
+            )}
+            {cores.length > 0 && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="font-semibold">Marcadas com cor no Excel</p>
+                <p>{cores.map((c) => `${c.cor}: ${c.total}`).join(' • ')}</p>
+              </div>
             )}
             {corrigidas.length > 0 && (
               <details className="text-sm text-sky-950 bg-sky-50 border border-sky-700 rounded-lg p-3">
@@ -623,6 +648,7 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
   const [filtro, setFiltro] = useState<string>('');
   const [empresa, setEmpresa] = useState('');
   const [busca, setBusca] = useState('');
+  const [cor, setCor] = useState('');
   const [retirando, setRetirando] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState('');
@@ -631,7 +657,8 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
   const serve = (x: { serie: string; modelo: string | null; unidade: string | null }) =>
     (!empresa || x.unidade === empresa) &&
     (!procurado || `${x.serie} ${(x.modelo ?? '').toUpperCase().replace(/[\s-]/g, '')}`.includes(procurado));
-  const linhas = comparacao.linhas.filter(serve);
+  const cores = contarCores(comparacao.linhas);
+  const linhas = comparacao.linhas.filter((l) => serve(l) && (!cor || separarCores(l.cor).includes(cor)));
   const fora = comparacao.fora.filter(serve);
   const semModelo = linhas.filter(semModeloValido);
   const visiveis =
@@ -653,9 +680,9 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
   function baixar() {
     baixarPlanilha(
       `estoque-inicial-${diaDeHoje()}.csv`,
-      'Resultado;Modelo;Série;Loja na planilha;NF na planilha;Data na planilha;NF de entrada;Loja na plataforma;Explicação;Observação;Arquivo;Lançado por',
+      'Resultado;Modelo;Série;Loja na planilha;NF na planilha;Data na planilha;NF de entrada;Loja na plataforma;Explicação;Cor no Excel;Observação;Arquivo;Lançado por',
       filtro === FORA
-        ? fora.map((m) => ['SÓ NA PLATAFORMA', m.modelo, m.serie, '', '', '', '', m.unidade, 'Em estoque na plataforma e fora da planilha', '', '', ''])
+        ? fora.map((m) => ['SÓ NA PLATAFORMA', m.modelo, m.serie, '', '', '', '', m.unidade, 'Em estoque na plataforma e fora da planilha', '', '', '', ''])
         : visiveis.map((l) => [
             l.resultado,
             l.modelo ?? '',
@@ -666,6 +693,7 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
             l.nf_entrada ?? '',
             l.unidade_plataforma ?? '',
             explicar(l),
+            l.cor ?? '',
             l.observacao ?? '',
             l.arquivo,
             l.quem,
@@ -696,7 +724,7 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
 
   return (
     <>
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className={`grid gap-3 ${cores.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
         <label className={rotulo}>
           Procurar série ou modelo
           <input value={busca} autoComplete="off" onChange={(e) => setBusca(e.target.value)} className={CAMPO} />
@@ -710,6 +738,19 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
             ))}
           </select>
         </label>
+        {cores.length > 0 && (
+          <label className={rotulo}>
+            Cor no Excel
+            <select value={cor} onChange={(e) => setCor(e.target.value)} className={CAMPO}>
+              <option value="">Todas</option>
+              {cores.map((c) => (
+                <option key={c.cor} value={c.cor}>
+                  {c.cor} ({c.total})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         {botaoDeFiltro('', 'Toda a planilha', linhas.length)}
@@ -759,6 +800,14 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
                           <span className={`text-xs font-semibold border rounded px-1.5 py-0.5 ${r.cor}`}>
                             {r.texto}
                           </span>
+                          {separarCores(l.cor).map((c) => (
+                            <span
+                              key={c}
+                              className="text-xs font-semibold border rounded px-1.5 py-0.5 bg-slate-100 border-slate-500 text-slate-900"
+                            >
+                              {c}
+                            </span>
+                          ))}
                         </p>
                         <p className="text-sm text-slate-700">{explicar(l)}</p>
                         <p className="text-sm text-slate-500 break-words">

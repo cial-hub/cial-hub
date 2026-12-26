@@ -18,7 +18,8 @@ import {
 import { BOTAO_CLARO, CAMPO, diaDeHoje, formatarData } from '@/components/oficina/comum';
 import { LOJAS } from '@/lib/lojas';
 import { baixarPlanilha, descreverUnidade } from './comum';
-import PainelDaPlanilha from './PainelDaPlanilha';
+import PainelDaPlanilha, { usePlanilha } from './PainelDaPlanilha';
+import TotalDeMaquinas from './TotalDeMaquinas';
 import { Coluna, DIAS_PARADA, Dados, PERIODOS, Painel as Resultado, buscarDados, calcular, diasEntre } from './calculoDoPainel';
 
 export type Destino = 'Estoque inicial' | 'Pendências' | 'Loja parceira' | 'Trocas de chassi' | 'Consultar' | 'Relatório';
@@ -59,6 +60,8 @@ export default function Painel({ irPara }: { irPara: (aba: Destino) => void }) {
   }, [carregar]);
 
   const p = useMemo(() => dados && calcular(dados, dias, empresa), [dados, dias, empresa]);
+  const estoqueGeral = useMemo(() => (dados ? calcular(dados, 30, '').estoque : []), [dados]);
+  const planilha = usePlanilha(dados);
 
   function baixarEstoque() {
     if (!p) return;
@@ -118,9 +121,20 @@ export default function Painel({ irPara }: { irPara: (aba: Destino) => void }) {
         !erro && <p className="text-slate-500 text-center py-10">Carregando...</p>
       ) : (
         <div className={`space-y-4 ${carregando ? 'opacity-60' : ''}`}>
+          {planilha === 'erro' ? (
+            <p role="alert" className="text-red-700">
+              Não foi possível carregar a planilha importada. Clique em Atualizar.
+            </p>
+          ) : (
+            planilha && (
+              <TotalDeMaquinas empresa={empresa} estoque={estoqueGeral} comparacao={planilha.comparacao} />
+            )
+          )}
           <Resumo p={p} />
           <Atencao p={p} irPara={irPara} />
-          <PainelDaPlanilha empresa={empresa} atualizacao={dados} aoAbrir={() => irPara('Estoque inicial')} />
+          {planilha && planilha !== 'erro' && (
+            <PainelDaPlanilha empresa={empresa} dados={planilha} aoAbrir={() => irPara('Estoque inicial')} />
+          )}
           <Modelos key={empresa} p={p} baixar={baixarEstoque} />
           <div className="grid lg:grid-cols-2 gap-4 items-start">
             <Ritmo colunas={p.ritmo} />
