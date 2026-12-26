@@ -118,7 +118,14 @@ function explicar(l: Linha) {
 
 // Começo da plataforma: a planilha que a CIAL já usava é lançada aqui só para comparar com as notas
 // e com os registros. Não soma no estoque.
-export default function EstoqueInicial() {
+export default function EstoqueInicial({
+  planilha,
+  aoReceber,
+}: {
+  // Excel que a pessoa abriu em outra aba
+  planilha?: File | null;
+  aoReceber?: () => void;
+}) {
   const loja = useLoja();
   const [modelos, setModelos] = useState<string[] | null>(null);
   const [comparacao, setComparacao] = useState<Comparacao | null>(null);
@@ -221,10 +228,21 @@ export default function EstoqueInicial() {
     setErro('');
   }
 
-  async function abrir(e: ChangeEvent<HTMLInputElement>) {
+  // Espera os modelos do catálogo, que a leitura usa
+  useEffect(() => {
+    if (!planilha || !modelos) return;
+    aoReceber?.();
+    abrir(planilha);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planilha, modelos]);
+
+  function escolherArquivo(e: ChangeEvent<HTMLInputElement>) {
     const escolhido = e.target.files?.[0];
     e.target.value = '';
-    if (!escolhido) return;
+    if (escolhido) abrir(escolhido);
+  }
+
+  async function abrir(escolhido: File) {
     fechar();
     setAviso('');
     if (!/\.xls[xm]$/i.test(escolhido.name)) {
@@ -322,7 +340,7 @@ export default function EstoqueInicial() {
             type="file"
             accept=".xlsx,.xlsm"
             disabled={!modelos || ocupado}
-            onChange={abrir}
+            onChange={escolherArquivo}
             className="sr-only"
           />
         </label>
@@ -475,6 +493,11 @@ export default function EstoqueInicial() {
               </label>
               <CampoQuem rotulo="Quem está gravando" valor={quem} aoMudar={setQuem} />
             </div>
+            {!quem.trim() && novos.length + corrigidas.length > 0 && (
+              <p className="text-sm font-semibold text-red-700">
+                Escolha quem está gravando para liberar o botão Gravar.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
