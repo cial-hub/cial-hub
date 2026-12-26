@@ -40,6 +40,11 @@ export default function SeriesPage() {
     // /series#painel abre direto no painel
     if (window.location.hash === '#painel') setAba('Painel');
   }, []);
+  const [planilha, setPlanilha] = useState<File | null>(null);
+  function abrirPlanilha(arquivo: File) {
+    setPlanilha(arquivo);
+    irPara('Estoque inicial');
+  }
   function irPara(destino: (typeof ABAS)[number]) {
     setAba(destino);
     window.scrollTo(0, 0);
@@ -90,9 +95,15 @@ export default function SeriesPage() {
         </div>
         {aba === 'Painel' && <Painel irPara={irPara} />}
         {aba === 'Conferir' && <ConferirSerie />}
-        {aba === 'Registrar' && <FormularioDeSerie key={tentativa} aoCancelar={recomecar} />}
-        {aba === 'Entrada por nota' && <EntradaPorNota key={tentativa} aoCancelar={recomecar} />}
-        {aba === 'Estoque inicial' && <EstoqueInicial />}
+        {aba === 'Registrar' && (
+          <FormularioDeSerie key={tentativa} aoCancelar={recomecar} aoAbrirPlanilha={abrirPlanilha} />
+        )}
+        {aba === 'Entrada por nota' && (
+          <EntradaPorNota key={tentativa} aoCancelar={recomecar} aoAbrirPlanilha={abrirPlanilha} />
+        )}
+        {aba === 'Estoque inicial' && (
+          <EstoqueInicial planilha={planilha} aoReceber={() => setPlanilha(null)} />
+        )}
         {aba === 'Loja parceira' && <LojaParceira />}
         {aba === 'Consultar' && <ConsultaDeSeries />}
         {aba === 'Relatório' && <RelatorioDeSeries />}

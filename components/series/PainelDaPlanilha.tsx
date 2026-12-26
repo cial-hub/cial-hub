@@ -8,9 +8,13 @@ const VISIVEIS = 12;
 const th = 'py-2 px-1 sm:px-2 font-medium text-slate-600 text-right';
 const td = 'py-2 px-1 sm:px-2 text-right tabular-nums';
 
-// A série está numa nota ou registro que diz o modelo, e a planilha diz o mesmo
+// A série está numa nota de entrada ou registro que diz o modelo, e a planilha diz o mesmo. A que só
+// está numa nota de venda da CIAL conta em "Sem nota de entrada", para não aparecer nos dois.
 const modeloConfere = (l: Linha) =>
-  !semModeloValido(l) && Boolean(l.modelo_fonte) && l.resultado !== 'MODELO DIFERENTE';
+  !semModeloValido(l) &&
+  Boolean(l.modelo_fonte) &&
+  l.resultado !== 'MODELO DIFERENTE' &&
+  l.resultado !== 'SEM NOTA DE ENTRADA';
 
 // Conferência da planilha do Estoque inicial. Fica à parte porque não soma no estoque.
 export default function PainelDaPlanilha({

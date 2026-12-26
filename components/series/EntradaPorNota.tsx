@@ -10,6 +10,7 @@ import {
   Registro,
   avisoDeRepetidas,
   buscarModelos,
+  ehExcel,
   buscarRegistros,
   buscarTrocas,
   guardarNota,
@@ -24,7 +25,13 @@ const CHAVE_QUEM = 'cial-series-quem';
 // Compra com várias máquinas: a nota abre com todas as séries marcadas, a pessoa desmarca a que
 // estiver diferente da plaqueta e registra tudo de uma vez.
 // Cada máquina passa pela mesma conferência do banco que o registro avulso.
-export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void }) {
+export default function EntradaPorNota({
+  aoCancelar,
+  aoAbrirPlanilha,
+}: {
+  aoCancelar: () => void;
+  aoAbrirPlanilha: (arquivo: File) => void;
+}) {
   const [modelos, setModelos] = useState<string[]>([]);
   const [nota, setNota] = useState<NotaLida | null>(null);
   const [maquinas, setMaquinas] = useState<MaquinaNaNota[]>([]);
@@ -51,6 +58,7 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
     const arquivo = e.target.files?.[0];
     e.target.value = '';
     if (!arquivo || !supabase) return;
+    if (ehExcel(arquivo)) return aoAbrirPlanilha(arquivo);
     setNota(null);
     setErro('');
     setMarcadas([]);
@@ -178,7 +186,7 @@ export default function EntradaPorNota({ aoCancelar }: { aoCancelar: () => void 
         <label className={`${nota ? BOTAO_CLARO : BOTAO} cursor-pointer`}>
           <FileUp className="w-4 h-4" />
           {nota ? 'Abrir outra nota' : 'Abrir XML da nota'}
-          <input type="file" accept=".xml,text/xml" onChange={abrir} className="sr-only" />
+          <input type="file" accept=".xml,text/xml,.xlsx,.xlsm" onChange={abrir} className="sr-only" />
         </label>
         {nota && (
           <p>

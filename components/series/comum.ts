@@ -129,6 +129,9 @@ export interface Conferencia {
   unidade: string | null;
 }
 
+// Excel aberto numa tela que lê nota: o lugar dele é o Estoque inicial
+export const ehExcel = (arquivo: File) => /\.xls[xmb]?$/i.test(arquivo.name);
+
 export async function buscarModelos(): Promise<string[]> {
   if (!supabase) return [];
   const { data } = await supabase

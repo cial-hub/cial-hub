@@ -17,6 +17,7 @@ import {
   Status,
   avisoDeRepetidas,
   buscarModelos,
+  ehExcel,
   buscarRegistros,
   mensagemDeErro,
   motivoDeRepetida,
@@ -43,10 +44,12 @@ export default function FormularioDeSerie({
   corrigir,
   aoTerminar,
   aoCancelar,
+  aoAbrirPlanilha,
 }: {
   corrigir?: Movimentacao;
   aoTerminar?: () => void;
   aoCancelar?: () => void;
+  aoAbrirPlanilha?: (arquivo: File) => void;
 }) {
   const loja = useLoja();
   const [operacao, setOperacao] = useState<Operacao>(corrigir?.operacao ?? 'Entrada');
@@ -208,6 +211,7 @@ export default function FormularioDeSerie({
     const arquivo = e.target.files?.[0];
     e.target.value = '';
     if (!arquivo) return;
+    if (aoAbrirPlanilha && ehExcel(arquivo)) return aoAbrirPlanilha(arquivo);
     const lida = lerNota(await arquivo.text());
     setNota(lida);
     setItem(-1);
@@ -558,7 +562,7 @@ export default function FormularioDeSerie({
           <label className={`${BOTAO_CLARO} cursor-pointer`}>
             <FileUp className="w-4 h-4" />
             Ler XML da NF-e
-            <input type="file" accept=".xml,text/xml" onChange={abrirNota} className="sr-only" />
+            <input type="file" accept={`.xml,text/xml${aoAbrirPlanilha ? ',.xlsx,.xlsm' : ''}`} onChange={abrirNota} className="sr-only" />
           </label>
         </div>
         {nota && nota.itens.length > 1 && maquinas.length === 0 && (
