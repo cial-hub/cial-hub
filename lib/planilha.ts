@@ -30,12 +30,7 @@ export interface Aba {
   modo: Modo;
   // Só na lista: o modelo está só na primeira linha e vale para as séries de baixo
   emBlocos: boolean;
-  // Loja de todas as máquinas da aba; vazio = vale a loja geral escolhida no formulário
-  loja: string;
 }
-
-// A pasta é de uma loja que não está na lista (Asa Sul): não pode cair na loja geral
-export const LOJA_INDEFINIDA = '?';
 
 export interface ItemDaPlanilha {
   serie: string;
@@ -72,29 +67,8 @@ export function seriesDaCelula(c: Celula | undefined): string[] {
   const texto = textoDaCelula(c);
   const varias = texto.match(/(?<![\w.])\d{9}(?!\w|\.\d)/g);
   if (varias) return Array.from(new Set(varias));
-  const junto = (texto.match(COM_TEXTO)?.[1] ?? texto).replace(/[\s.-]/g, '');
+  const junto = texto.replace(/[\s.-]/g, '');
   return /^\d{9}$/.test(junto) ? [junto] : [];
-}
-
-// "300 000 001 127V": a série e uma anotação na mesma célula
-const COM_TEXTO = /^(\d{3}[\s.-]?\d{3}[\s.-]?\d{3})[\s(/-]+(\S*[a-z].{0,40})$/i;
-
-const juntar = (...partes: (string | false | undefined)[]) =>
-  Array.from(new Set(partes.filter(Boolean).flatMap((p) => (p as string).split('. ')))).join('. ');
-
-// O que está escrito junto da série
-const anotar = (c: Celula | undefined) => textoDaCelula(c).match(COM_TEXTO)?.[2] ?? '';
-
-// Legenda das cores da planilha, que não é importada: "TRF PLAN", "DEV N.B", "USANDO LOJA"
-const LEGENDA = /^(trf|dev|sumiu|vend|falta|usando|passando)/;
-
-// A pasta geral, onde a máquina continua escrita depois de ir para a pasta de uma loja
-const ehMatriz = (aba: Aba) => /matriz/.test(simples(aba.nome));
-
-function lojaDaAba(nome: string) {
-  if (/matriz/.test(simples(nome))) return 'Distribuidora';
-  if (/\bn\.? ?b\b/.test(simples(nome))) return 'Núcleo Bandeirante';
-  return lojaDoTexto(nome) || (/\basa\b/.test(simples(nome)) ? LOJA_INDEFINIDA : '');
 }
 
 // "CIAL DISTRIBUIDORA - TAGUATINGA" é a Distribuidora, por isso ela vem primeiro
@@ -150,15 +124,12 @@ const SEM_COLUNAS: Colunas = {
 // outras anotações voltam vazio.
 export function modeloEscrito(texto: string, modelos: string[]) {
   const t = texto.toUpperCase().trim();
-  if (!/[A-Z]/.test(t) || /^(CHEG|AJUS|TRF|DEV|NF)/.test(t)) return '';
-  const nome = t
-    .replace(/^STIHL\s+/, '')
-    .match(/^([A-Z]{1,4})[\s-]?(\d{1,4}(?:[.,]\d)?)\s?([A-Z]{1,4}(?:[-/][A-Z]{1,3})?)?$/);
-  if (!nome) return modeloDoItem(t, modelos) ?? '';
-  // A célula é só o modelo: fica como está nela, sem perder o final ("RE 90 PL" não é "RE 90")
-  const escrito = nome.slice(1).filter(Boolean).join(' ');
-  const semEspaco = (m: string) => m.toUpperCase().replace(/[\s-]/g, '');
-  return modelos.find((m) => semEspaco(m) === semEspaco(escrito)) ?? escrito;
+  if (!/[A-Z]/.test(t)) return '';
+  const nome = t.replace(/^STIHL\s+/, '');
+  return (
+    modeloDoItem(t, modelos) ??
+    (/^[A-Z]{1,4}[\s-]?\d{1,4}([.,]\d)?(\s?[A-Z]{1,3}(-[A-Z]{1,3})?)?$/.test(nome) ? nome : '')
+  );
 }
 
 // Boa parte das séries sem modelo na própria linha: a planilha é escrita em blocos
@@ -175,7 +146,6 @@ export function abrirAba(nome: string, linhas: Celula[][], modelos: string[]): A
     ...aba,
     modo: 'lista',
     emBlocos: pareceEmBlocos(linhas, aba.titulo, aba.colunas, modelos),
-    loja: lojaDaAba(nome),
   };
   // Fica a forma que dá modelo a mais séries; no empate, a primeira
   const pontos = (['lista', 'colunas', 'linhas'] as const).map((modo) => {
@@ -187,7 +157,7 @@ export function abrirAba(nome: string, linhas: Celula[][], modelos: string[]): A
   return { ...lista, modo: temSerie ? melhor.modo : 'fora' };
 }
 
-function acharColunas(nome: string, linhas: Celula[][], modelos: string[]): Omit<Aba, 'emBlocos' | 'modo' | 'loja'> {
+function acharColunas(nome: string, linhas: Celula[][], modelos: string[]): Omit<Aba, 'emBlocos' | 'modo'> {
   const largura = Math.max(0, ...linhas.map((l) => l.length));
   const posicoes = Array.from({ length: largura }, (_, n) => n);
   const abaixo = (linha: number, coluna: number) => linhas.slice(linha + 1).map((l) => l[coluna]);
@@ -298,80 +268,45 @@ const quaseSerie = (c: Celula | undefined) =>
 
 const itemVazio = { nf: '', data: '', observacao: '' };
 
-// "SUMIU" no lugar de um número, ou "VENDIDO" embaixo dele. A legenda das cores fica solta na aba.
-const ALERTA = /^(sumiu|vendid|falta)/;
-const ANOTACAO = /^(ajus|cheg|n\.b)/;
-
-// Linha só de modelos: vale para todas as colunas dali para baixo, também para as que ela deixa vazias
-function linhaDeModelos(linha: Celula[], modelos: string[]) {
-  const textos = linha.map(textoDaCelula).filter(Boolean);
-  if (linha.some((c) => seriesDaCelula(c).length)) return false;
-  const nomes = textos.filter((t) => modeloEscrito(t, modelos)).length;
-  return nomes >= 2 && nomes * 2 >= textos.length;
-}
-
 function lerColunas(aba: Aba, modelos: string[]): Leitura {
   const achadas: Achada[] = [];
   const recusadas: Recusada[] = [];
   const largura = Math.max(0, ...aba.linhas.map((l) => l.length));
-  const cabecalhos = new Set(aba.linhas.flatMap((l, n) => (linhaDeModelos(l, modelos) ? [n] : [])));
   for (let c = 0; c < largura; c++) {
     let modelo = '';
+    let titulo = '';
     let unidade = '';
-    let temSerie = false;
     aba.linhas.forEach((linha, n) => {
       const texto = textoDaCelula(linha[c]);
-      if (cabecalhos.has(n)) {
-        modelo = modeloEscrito(texto, modelos) || (ehNome(texto) ? texto.toUpperCase() : '');
-        temSerie = false;
-        return;
-      }
       if (!texto) return;
       const onde = `${aba.nome}, célula ${letraDaColuna(c)}${n + 1}`;
       const series = seriesDaCelula(linha[c]);
       if (series.length) {
-        temSerie = true;
-        const observacao = anotar(linha[c]);
-        series.forEach((serie) => achadas.push({ ...itemVazio, serie, modelo, unidade, observacao, onde }));
+        series.forEach((serie) =>
+          achadas.push({ ...itemVazio, serie, modelo: modelo || titulo, unidade, onde })
+        );
         return;
       }
       if (quaseSerie(linha[c])) {
-        recusadas.push({ onde, texto: [modelo, texto].filter(Boolean).join(' • '), motivo: CURTA });
+        recusadas.push({ onde, texto: [modelo || titulo, texto].filter(Boolean).join(' • '), motivo: CURTA });
         return;
       }
       const nome = modeloEscrito(texto, modelos);
-      if (nome) {
-        modelo = nome;
-        temSerie = false;
-        return;
+      if (nome) modelo = nome;
+      else if (lojaDoTexto(texto)) unidade = lojaDoTexto(texto);
+      // Nome fora do padrão da STIHL: vale o que está escrito no alto, antes da primeira série
+      else if (!modelo && !achadas.some((a) => a.onde.includes(`célula ${letraDaColuna(c)}`)) && ehNome(texto)) {
+        titulo = texto.toUpperCase();
       }
-      if (temSerie) {
-        const acima = n > 0 ? aba.linhas[n - 1][c] : null;
-        if (
-          ALERTA.test(simples(texto)) &&
-          (seriesDaCelula(acima).length || ANOTACAO.test(simples(textoDaCelula(acima))))
-        ) {
-          recusadas.push({
-            onde,
-            texto: [modelo, texto].filter(Boolean).join(' • '),
-            motivo: 'está escrito sem número de série; confira de qual máquina é',
-          });
-        }
-        return;
-      }
-      // Antes da primeira série: a loja, ou um nome fora do padrão da STIHL
-      if (lojaDoTexto(texto)) unidade = lojaDoTexto(texto);
-      else if (!modelo && ehNome(texto)) modelo = texto.toUpperCase();
     });
   }
   return { achadas, recusadas, outrasMarcas: 0, foraDaColuna: [] };
 }
 
-// Título de máquina que não segue "MS 162"; "CHEG 14/12", "SÉRIE", legenda e frases não servem
+// Título de máquina que não segue "MS 162"; "CHEG 14/12", "SÉRIE" e frases não servem
 const ehNome = (texto: string) =>
   /[a-z]{2}/i.test(texto) &&
   texto.length <= 30 &&
-  !LEGENDA.test(simples(texto)) &&
   !/\d\/\d|serie|chassi|modelo|total|quant|estoque|^obs|^data|^nf\b|^nota/.test(simples(texto));
 
 function lerLinhas(aba: Aba, modelos: string[]): Leitura {
@@ -388,18 +323,13 @@ function lerLinhas(aba: Aba, modelos: string[]): Leitura {
       if (!temSerie && lojaDoTexto(texto)) lojaDaColuna[c] = lojaDoTexto(texto);
       const onde = `${aba.nome}, célula ${letraDaColuna(c)}${n + 1}`;
       const series = seriesDaCelula(celula);
-      const observacao = anotar(celula);
-      const unidade = lojaDaLinha || lojaDaColuna[c] || '';
-      series.forEach((serie) => achadas.push({ ...itemVazio, serie, modelo, unidade, observacao, onde }));
+      series.forEach((serie) =>
+        achadas.push({ ...itemVazio, serie, modelo, unidade: lojaDaLinha || lojaDaColuna[c] || '', onde })
+      );
       if (series.length) return;
       if (quaseSerie(celula)) {
         recusadas.push({ onde, texto: [modelo, texto].filter(Boolean).join(' • '), motivo: CURTA });
-        return;
-      }
-      modelo =
-        modeloEscrito(texto, modelos) ||
-        modelo ||
-        (temSerie && !lojaDoTexto(texto) && ehNome(texto) ? texto.toUpperCase() : '');
+      } else modelo = modeloEscrito(texto, modelos) || modelo;
     });
   });
   return { achadas, recusadas, outrasMarcas: 0, foraDaColuna: [] };
@@ -460,44 +390,15 @@ function lerLista(aba: Aba, modelos: string[]): Leitura {
   return { achadas, recusadas, outrasMarcas, foraDaColuna };
 }
 
-// "BG 86" e "BG 86 C", "RM 248" e "RM 248.3", "GR IR 40" e "IR 40": cada pasta escreve de um jeito
-const familia = (modelo: string) => {
-  const junto = modelo.toUpperCase().replace(/[\s-]/g, '').replace(/^GRIR/, 'IR');
-  return junto.match(/^[A-Z]+\d+/)?.[0] ?? junto;
-};
-
-export const LINHAS_DE_PRODUTO = ['A combustão e outras', 'Linha a bateria', 'Baterias e carregadores'];
-
-export function linhaDoModelo(modelo: string) {
-  if (/^(AP|AK|AS|AL|AR)\s?\d/i.test(modelo)) return LINHAS_DE_PRODUTO[2];
-  return /^(MSA|FSA|HSA|HTA|HLA|BGA|RMA|ASA|SHA|GTA|SGA|SEA|KMA|REA|BRA|TSA|RCA)\s?\d/i.test(modelo)
-    ? LINHAS_DE_PRODUTO[1]
-    : LINHAS_DE_PRODUTO[0];
-}
-
-export interface ItemLido extends Achada {
-  // A loja vem da planilha ou foi escolhida para a aba, e não da loja geral do formulário
-  lojaCerta: boolean;
-  // Está na pasta de uma loja que a plataforma não tem
-  semLoja: boolean;
-}
-
 export function lerAbas(abas: Aba[], modelos: string[], lojaPadrao: string) {
-  const itens = new Map<string, ItemLido & { aba: Aba }>();
+  const itens = new Map<string, Achada>();
   const comConflito = new Set<string>();
-  const repetidas: { serie: string; modelo: string; onde: string }[] = [];
   const leituras = abas.map((aba) => {
     const lida = lerAba(aba, modelos);
-    const achadas = lida.achadas.map((a) => {
-      const daAba = a.unidade || (aba.loja === LOJA_INDEFINIDA ? '' : aba.loja);
-      return {
-        ...a,
-        aba,
-        unidade: daAba || (aba.loja === LOJA_INDEFINIDA ? '' : lojaPadrao),
-        lojaCerta: Boolean(daAba),
-        semLoja: !daAba && aba.loja === LOJA_INDEFINIDA,
-      };
-    });
+    const achadas = lida.achadas.map((a) => ({
+      ...a,
+      unidade: a.unidade || lojaDoTexto(aba.nome) || lojaPadrao,
+    }));
     return { ...lida, achadas };
   });
   const recusadas = leituras.flatMap((l) => l.recusadas);
@@ -513,46 +414,25 @@ export function lerAbas(abas: Aba[], modelos: string[], lojaPadrao: string) {
       itens.set(serie, item);
       continue;
     }
-    if (familia(antes.modelo) !== familia(modelo)) {
-      comConflito.add(serie);
-      recusadas.push({
-        onde,
-        texto: `${modelo} • ${serie}`,
-        motivo: `a mesma série está como ${antes.modelo} em ${antes.onde}; confira a plaqueta`,
-      });
-      continue;
-    }
-    if (antes.aba === item.aba) {
-      repetidas.push({ serie, modelo, onde: `${antes.onde} e ${onde}` });
-      continue;
-    }
-    // Na MATRIZ e na pasta de uma loja: fica na loja
-    const [fica, outra] = ehMatriz(antes.aba) && !ehMatriz(item.aba) ? [item, antes] : [antes, item];
-    itens.set(serie, {
-      ...fica,
-      observacao: juntar(fica.observacao, outra.observacao, `Também na pasta ${outra.aba.nome.trim()}`),
+    if (antes.modelo !== modelo) comConflito.add(serie);
+    recusadas.push({
+      onde,
+      texto: `${modelo} • ${serie}`,
+      motivo:
+        antes.modelo !== modelo
+          ? `a mesma série está como ${antes.modelo} em ${antes.onde}; confira a plaqueta`
+          : `série repetida na planilha; vale a primeira, em ${antes.onde}`,
     });
-    repetidas.push({ serie, modelo: fica.modelo, onde: `${antes.onde} e ${onde}` });
   }
   // Com dois modelos para a mesma série, nenhum dos dois é gravado
   comConflito.forEach((serie) => itens.delete(serie));
-  const lidos: ItemLido[] = Array.from(itens.values(), ({ aba, ...item }) => ({
-    ...item,
-    observacao: juntar(
-      item.observacao,
-      // Sem loja, a pasta é o que diz onde a máquina está
-      item.semLoja && `Pasta ${aba.nome.trim()}`
-    )
-      .slice(0, 300)
-      .trim(),
-  }));
+  const lidos = Array.from(itens.values());
   const porModelo = new Map<string, number>();
   lidos.forEach((i) => porModelo.set(i.modelo, (porModelo.get(i.modelo) ?? 0) + 1));
   const outrasColunas = new Map(leituras.flatMap((l) => l.foraDaColuna).map((f) => [f.serie, f]));
   return {
     itens: lidos,
     recusadas,
-    repetidas: repetidas.filter((r) => itens.has(r.serie)),
     outrasMarcas: leituras.reduce((t, l) => t + l.outrasMarcas, 0),
     semModelo: recusadas.filter((r) => r.motivo === 'sem modelo de máquina').length,
     comConflito: comConflito.size,
