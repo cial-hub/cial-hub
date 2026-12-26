@@ -608,6 +608,16 @@ function OrcamentoConteudo() {
             consulta.
           </p>
         )}
+        {o.status !== 'nao_vendido' &&
+          itens.some((i) => semPreco(i) || quantidadeAtendida(i) < i.quantidade) && (
+            <p className="text-sm text-slate-700 mt-3">
+              As peças que faltam aparecem em{' '}
+              <Link href="/pedidos-de-pecas" className="font-semibold text-orange-700 underline">
+                Pedidos de peças
+              </Link>{' '}
+              para você pedir.
+            </p>
+          )}
         <label className="block text-sm font-medium text-slate-700 mt-4">
           Observações para o cliente
           <textarea

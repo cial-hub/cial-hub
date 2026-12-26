@@ -217,9 +217,11 @@ function PedirPecas() {
       setEnviando(false);
       if (error)
         return setErro(
-          error.code === '23514'
-            ? `O pedido nº ${acrescentar.numero} não aceita mais peças, porque já foi atendido ou está cheio. Faça um pedido novo.`
-            : 'Não foi possível incluir. Confira a internet e tente de novo.'
+          error.code === '23505'
+            ? error.message
+            : error.code === '23514'
+              ? `O pedido nº ${acrescentar.numero} não aceita mais peças, porque já foi atendido ou está cheio. Faça um pedido novo.`
+              : 'Não foi possível incluir. Confira a internet e tente de novo.'
         );
       guardarQuemPede({ ...lerQuemPede(), quem: quem.trim() });
       setEscolhas([]);
@@ -234,7 +236,13 @@ function PedirPecas() {
       p_itens: itens,
     });
     setEnviando(false);
-    if (error) return setErro('Não foi possível enviar. Confira a internet e tente de novo.');
+    if (error)
+      return setErro(
+        // O banco diz quais peças a loja já pediu e em qual pedido
+        error.code === '23505'
+          ? error.message
+          : 'Não foi possível enviar. Confira a internet e tente de novo.'
+      );
     const pedidos = [{ id: data.id, numero: data.numero }, ...meusPedidos].slice(0, 10);
     guardar(CHAVE_PEDIDOS, pedidos);
     guardarQuemPede({ loja, quem: quem.trim() });
