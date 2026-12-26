@@ -18,9 +18,10 @@ import {
 import { BOTAO_CLARO, CAMPO, diaDeHoje, formatarData } from '@/components/oficina/comum';
 import { LOJAS } from '@/lib/lojas';
 import { baixarPlanilha, descreverUnidade } from './comum';
+import PainelDaPlanilha from './PainelDaPlanilha';
 import { Coluna, DIAS_PARADA, Dados, PERIODOS, Painel as Resultado, buscarDados, calcular, diasEntre } from './calculoDoPainel';
 
-export type Destino = 'Pendências' | 'Loja parceira' | 'Trocas de chassi' | 'Consultar' | 'Relatório';
+export type Destino = 'Estoque inicial' | 'Pendências' | 'Loja parceira' | 'Trocas de chassi' | 'Consultar' | 'Relatório';
 
 const MODELOS_VISIVEIS = 12;
 const COR_ENTRADA = 'bg-teal-600';
@@ -119,6 +120,7 @@ export default function Painel({ irPara }: { irPara: (aba: Destino) => void }) {
         <div className={`space-y-4 ${carregando ? 'opacity-60' : ''}`}>
           <Resumo p={p} />
           <Atencao p={p} irPara={irPara} />
+          <PainelDaPlanilha empresa={empresa} atualizacao={dados} aoAbrir={() => irPara('Estoque inicial')} />
           <Modelos key={empresa} p={p} baixar={baixarEstoque} />
           <div className="grid lg:grid-cols-2 gap-4 items-start">
             <Ritmo colunas={p.ritmo} />

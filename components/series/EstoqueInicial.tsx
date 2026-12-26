@@ -4,7 +4,7 @@ import { ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Trash2 } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje, formatarData } from '@/components/oficina/comum';
 import { LOJAS, useLoja } from '@/lib/lojas';
-import { Aba, Colunas, abrirAba, lerAbas, nomesDasColunas } from '@/lib/planilha';
+import { Aba, Colunas, Modo, abrirAba, lerAbas, nomesDasColunas } from '@/lib/planilha';
 import { supabase } from '@/lib/supabase';
 import { Maquina, Registro, baixarPlanilha, buscarModelos, mensagemDeErro } from './comum';
 import { CampoQuem } from './Pessoas';
@@ -24,7 +24,7 @@ type Resultado =
   | 'TROCA DE CHASSI'
   | 'CONFERE';
 
-interface Linha {
+export interface Linha {
   id: string;
   serie: string;
   modelo: string | null;
@@ -42,10 +42,23 @@ interface Linha {
   resultado: Resultado;
 }
 
-interface Comparacao {
+export interface Comparacao {
   linhas: Linha[];
   fora: { serie: string; modelo: string; unidade: string }[];
 }
+
+export interface Gravacao {
+  arquivo: string;
+  quem: string;
+  em: string;
+  total: number;
+}
+
+// Vazio ou só números: a coluna do modelo foi lida errada ou está em branco
+export const semModeloValido = (l: { modelo: string | null }) => !/[A-Z]/i.test(l.modelo ?? '');
+
+export const quando = (em: string) =>
+  new Date(em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 const RESULTADOS: { valor: Resultado; texto: string; cor: string }[] = [
   { valor: 'SEM NOTA DE ENTRADA', texto: 'Sem nota de entrada', cor: 'bg-amber-50 border-amber-500 text-amber-900' },
@@ -57,6 +70,7 @@ const RESULTADOS: { valor: Resultado; texto: string; cor: string }[] = [
   { valor: 'CONFERE', texto: 'Confere', cor: 'bg-emerald-50 border-emerald-600 text-emerald-900' },
 ];
 const FORA = 'FORA';
+const SEM_MODELO = 'SEM MODELO';
 
 // "NF 001.234" e "1234" são a mesma nota
 const soNumeros = (nf: string | null) => (nf ?? '').replace(/\D/g, '').replace(/^0+/, '');
@@ -98,6 +112,7 @@ export default function EstoqueInicial() {
   const loja = useLoja();
   const [modelos, setModelos] = useState<string[] | null>(null);
   const [comparacao, setComparacao] = useState<Comparacao | null>(null);
+  const [gravacoes, setGravacoes] = useState<Gravacao[]>([]);
   const [falhou, setFalhou] = useState(false);
   const [arquivo, setArquivo] = useState('');
   const [abas, setAbas] = useState<Aba[]>([]);
@@ -111,7 +126,11 @@ export default function EstoqueInicial() {
 
   const carregar = useCallback(async () => {
     if (!supabase) return;
-    const { data, error } = await supabase.rpc('serie_planilha_comparar');
+    const [{ data, error }, feitas] = await Promise.all([
+      supabase.rpc('serie_planilha_comparar'),
+      supabase.rpc('serie_planilha_gravacoes'),
+    ]);
+    setGravacoes((feitas.data as Gravacao[]) ?? []);
     setFalhou(Boolean(error));
     if (!error) setComparacao(data as Comparacao);
   }, []);
@@ -130,7 +149,6 @@ export default function EstoqueInicial() {
     const antes = lancadas.get(i.serie);
     if (!antes) return [];
     const mudou = [
-      i.modelo && i.modelo !== (antes.modelo ?? '') && `antes ${antes.modelo ?? 'sem modelo'}, agora ${i.modelo}`,
       i.unidade && i.unidade !== (antes.unidade ?? '') && `antes ${antes.unidade ?? 'sem loja'}, agora ${i.unidade}`,
       i.nf && soNumeros(i.nf) !== soNumeros(antes.nf_numero) && `antes ${antes.nf_numero ? `NF ${antes.nf_numero}` : 'sem NF'}, agora NF ${i.nf}`,
     ].filter(Boolean);
@@ -138,10 +156,18 @@ export default function EstoqueInicial() {
       {
         serie: i.serie,
         modelo: i.modelo,
-        onde: `Já lançada por ${antes.quem}${mudou.length ? `. Mudou na planilha: ${mudou.join('; ')}` : ''}`,
+        onde: `Já gravada por ${antes.quem}${mudou.length ? `. Mudou na planilha: ${mudou.join('; ')}` : ''}`,
       },
     ];
   });
+  // A planilha agora traz outro modelo para a mesma série: corrige sem criar outra linha
+  const corrigidas = leitura.itens.flatMap((i) => {
+    const antes = lancadas.get(i.serie);
+    return antes && i.modelo && i.modelo !== (antes.modelo ?? '')
+      ? [{ ...i, onde: `estava ${antes.modelo ? `como ${antes.modelo}` : 'sem modelo'}` }]
+      : [];
+  });
+  const iguais = repetidas.filter((r) => !corrigidas.some((c) => c.serie === r.serie));
   const noEstoque = novos.flatMap((i) => {
     const r = registros[i.serie];
     return r?.situacao === 'em_estoque'
@@ -167,7 +193,7 @@ export default function EstoqueInicial() {
   }, [seriesLidas]);
 
   const semLoja = leitura.itens.filter((i) => !i.unidade).length;
-  const semModelo = leitura.itens.filter((i) => !i.modelo).length;
+  const { semModelo } = leitura;
 
   function fechar() {
     setAbas([]);
@@ -193,8 +219,8 @@ export default function EstoqueInicial() {
       if (abertas.some((a) => a.linhas.length)) {
         setAbas(abertas.filter((a) => a.linhas.length));
         setArquivo(escolhido.name);
-        if (abertas.every((a) => a.colunas.serie < 0)) {
-          setErro('Não achei a coluna com os números de série. Escolha a coluna abaixo.');
+        if (abertas.every((a) => a.modo === 'fora')) {
+          setErro('Não achei números de série de 9 dígitos nesta planilha.');
         }
       } else setErro('Esta planilha está vazia.');
     } catch {
@@ -203,11 +229,9 @@ export default function EstoqueInicial() {
     setOcupado(false);
   }
 
-  function escolher(nome: string, campo: keyof Colunas, coluna: number) {
+  function mudarAba(nome: string, mudanca: Partial<Aba>) {
     setErro('');
-    setAbas((todas) =>
-      todas.map((a) => (a.nome === nome ? { ...a, colunas: { ...a.colunas, [campo]: coluna } } : a))
-    );
+    setAbas((todas) => todas.map((a) => (a.nome === nome ? { ...a, ...mudanca } : a)));
   }
 
   async function lancar() {
@@ -215,17 +239,25 @@ export default function EstoqueInicial() {
     setOcupado(true);
     setErro('');
     localStorage.setItem(CHAVE_QUEM, quem.trim());
-    const { data, error } = await supabase.rpc('serie_planilha_lancar', {
-      p_arquivo: arquivo,
-      p_quem: quem,
-      p_itens: novos,
-    });
+    const dados = { p_arquivo: arquivo, p_quem: quem };
+    const correcao = corrigidas.length
+      ? await supabase.rpc('serie_planilha_corrigir', { ...dados, p_itens: corrigidas })
+      : { data: 0, error: null };
+    const gravacao =
+      novos.length && !correcao.error
+        ? await supabase.rpc('serie_planilha_lancar', { ...dados, p_itens: novos })
+        : { data: 0, error: null };
+    const error = correcao.error ?? gravacao.error;
     if (error) setErro(mensagemDeErro(error));
     else {
       fechar();
-      setAviso(`${data} ${data === 1 ? 'máquina lançada' : 'máquinas lançadas'} para comparação. O estoque não mudou.`);
-      await carregar();
+      setAviso(
+        `Gravado: ${gravacao.data} ${gravacao.data === 1 ? 'máquina nova' : 'máquinas novas'}` +
+          (correcao.data ? ` e ${correcao.data} com o modelo corrigido` : '') +
+          '. O estoque não mudou.'
+      );
     }
+    await carregar();
     setOcupado(false);
   }
 
@@ -243,6 +275,21 @@ export default function EstoqueInicial() {
           <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 font-semibold text-emerald-900">
             {aviso}
           </p>
+        )}
+        {gravacoes.length > 0 && !abas.length && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+            <p className="font-semibold">
+              Já gravado: {comparacao?.linhas.length ?? 0}{' '}
+              {comparacao?.linhas.length === 1 ? 'máquina' : 'máquinas'}
+            </p>
+            <ul className="text-slate-700">
+              {gravacoes.slice(0, 5).map((g) => (
+                <li key={`${g.em} ${g.arquivo}`} className="break-words">
+                  {quando(g.em)} • {g.total} por {g.quem} • {g.arquivo}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         <label
           className={`${abas.length ? BOTAO_CLARO : BOTAO} ${
@@ -269,40 +316,87 @@ export default function EstoqueInicial() {
           <>
             <p className="font-semibold break-words">{arquivo}</p>
             {abas.map((a) => (
-              <EscolhaDeColunas key={a.nome} aba={a} aoEscolher={escolher} />
+              <FormaDaAba key={a.nome} aba={a} aoMudar={(m) => mudarAba(a.nome, m)} />
             ))}
             <p className="text-slate-900">
               <strong>
                 {leitura.itens.length} {leitura.itens.length === 1 ? 'máquina lida' : 'máquinas lidas'}
               </strong>
-              {semModelo > 0 && ` • ${semModelo} sem modelo`}
+              {leitura.modelos.length > 0 &&
+                ` de ${leitura.modelos.length} ${leitura.modelos.length === 1 ? 'modelo' : 'modelos'}`}
               {semLoja > 0 && ` • ${semLoja} sem loja`}
               {leitura.outrasMarcas > 0 && ` • ${leitura.outrasMarcas} de outra marca, fora da lista`}
             </p>
-            {leitura.itens.length > 0 && (
-              <ul className="rounded-lg border border-slate-200 divide-y divide-slate-100 text-sm">
-                {leitura.itens.slice(0, 5).map((i) => (
-                  <li key={i.serie} className="px-3 py-2">
-                    <strong>{i.modelo || 'Sem modelo'}</strong>{' '}
-                    <span className="font-semibold tracking-wider">{i.serie}</span> • {i.unidade || 'Sem loja'}
-                    {i.nf && ` • NF ${i.nf}`}
-                    {i.data && ` • ${formatarData(i.data)}`}
-                  </li>
-                ))}
-                {leitura.itens.length > 5 && (
-                  <li className="px-3 py-2 text-slate-600">e mais {leitura.itens.length - 5}</li>
-                )}
-              </ul>
+            {leitura.modelos.length > 0 && (
+              <div className="rounded-lg border border-slate-200 p-3">
+                <h3 className="text-sm font-bold mb-2">Séries por modelo: confira com o Excel</h3>
+                <ul className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-sm max-h-72 overflow-y-auto">
+                  {leitura.modelos.map((m) => (
+                    <li key={m.modelo} className="flex justify-between gap-2 border-b border-slate-100 py-1">
+                      <strong>{m.modelo}</strong>
+                      <span className="tabular-nums">{m.total}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {semModelo > 0 && (
+              <p role="alert" className="text-sm font-semibold text-red-700">
+                {semModelo} {semModelo === 1 ? 'série está' : 'séries estão'} sem modelo na planilha e não{' '}
+                {semModelo === 1 ? 'vai ser gravada' : 'vão ser gravadas'}. Veja onde em &quot;não vão ser
+                gravadas&quot;.
+              </p>
+            )}
+            {leitura.comConflito > 0 && (
+              <p role="alert" className="text-sm font-semibold text-red-700">
+                {leitura.comConflito}{' '}
+                {leitura.comConflito === 1
+                  ? 'série aparece com dois modelos e não vai ser gravada'
+                  : 'séries aparecem com dois modelos e não vão ser gravadas'}
+                . Confira a plaqueta.
+              </p>
+            )}
+            {leitura.outrasColunas.length > 0 && (
+              <details className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
+                <summary className="cursor-pointer font-semibold">
+                  {leitura.outrasColunas.length}{' '}
+                  {leitura.outrasColunas.length === 1 ? 'número de série está' : 'números de série estão'} em outra
+                  coluna e não {leitura.outrasColunas.length === 1 ? 'vai ser gravado' : 'vão ser gravados'}
+                </summary>
+                <ul className="mt-2 space-y-1">
+                  {leitura.outrasColunas.slice(0, MOSTRAR).map((o) => (
+                    <li key={o.serie}>
+                      <strong className="tracking-wider">{o.serie}</strong> • {o.onde}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {corrigidas.length > 0 && (
+              <details className="text-sm text-sky-950 bg-sky-50 border border-sky-700 rounded-lg p-3">
+                <summary className="cursor-pointer font-semibold">
+                  {corrigidas.length} já {corrigidas.length === 1 ? 'gravada vai ter' : 'gravadas vão ter'} o modelo
+                  corrigido
+                </summary>
+                <ul className="mt-2 space-y-1">
+                  {corrigidas.slice(0, MOSTRAR).map((c) => (
+                    <li key={c.serie}>
+                      <strong className="tracking-wider">{c.serie}</strong> passa a {c.modelo}, {c.onde}
+                    </li>
+                  ))}
+                  {corrigidas.length > MOSTRAR && <li>e mais {corrigidas.length - MOSTRAR}</li>}
+                </ul>
+              </details>
             )}
             <CaixaDeRepetidas
-              titulo={`${repetidas.length} ${
-                repetidas.length === 1 ? 'série já lançada, que não entra' : 'séries já lançadas, que não entram'
+              titulo={`${iguais.length} ${
+                iguais.length === 1 ? 'série já gravada, que não entra' : 'séries já gravadas, que não entram'
               } de novo`}
-              lista={repetidas}
+              lista={iguais}
             />
-            {repetidas.some((r) => r.onde.includes('Mudou')) && (
+            {iguais.some((r) => r.onde.includes('Mudou')) && (
               <p className="text-sm text-slate-700">
-                Para trocar uma linha já lançada, retire a série da lista abaixo e lance a planilha de novo.
+                Para trocar a loja ou a NF, retire a série da lista abaixo e grave a planilha de novo.
               </p>
             )}
             <CaixaDeRepetidas
@@ -315,7 +409,7 @@ export default function EstoqueInicial() {
               <details className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
                 <summary className="cursor-pointer font-semibold">
                   {leitura.recusadas.length}{' '}
-                  {leitura.recusadas.length === 1 ? 'linha não vai ser lançada' : 'linhas não vão ser lançadas'}
+                  {leitura.recusadas.length === 1 ? 'linha não vai ser gravada' : 'linhas não vão ser gravadas'}
                 </summary>
                 <ul className="mt-2 space-y-1">
                   {leitura.recusadas.slice(0, MOSTRAR).map((r, n) => (
@@ -338,22 +432,27 @@ export default function EstoqueInicial() {
                   ))}
                 </select>
               </label>
-              <CampoQuem rotulo="Quem está lançando" valor={quem} aoMudar={setQuem} />
+              <CampoQuem rotulo="Quem está gravando" valor={quem} aoMudar={setQuem} />
             </div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={ocupado || consultando || !comparacao || !novos.length || !quem.trim()}
+                disabled={ocupado || consultando || !comparacao || !(novos.length + corrigidas.length) || !quem.trim()}
                 onClick={lancar}
                 className={BOTAO}
               >
                 {ocupado
-                  ? 'Lançando...'
+                  ? 'Gravando...'
                   : consultando
                     ? 'Conferindo repetidas...'
-                    : novos.length
-                      ? `Lançar ${novos.length} para comparar`
-                      : 'Nada novo para lançar'}
+                    : novos.length + corrigidas.length
+                      ? `Gravar ${[
+                          novos.length && `${novos.length} ${novos.length === 1 ? 'nova' : 'novas'}`,
+                          corrigidas.length && `${corrigidas.length} com modelo corrigido`,
+                        ]
+                          .filter(Boolean)
+                          .join(' e ')}`
+                      : 'Tudo já está gravado'}
               </button>
               <button type="button" disabled={ocupado} onClick={fechar} className={BOTAO_CLARO}>
                 Cancelar
@@ -372,7 +471,7 @@ export default function EstoqueInicial() {
       ) : comparacao.linhas.length === 0 ? (
         !abas.length && (
           <p className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center text-slate-600">
-            Nenhuma planilha lançada ainda.
+            Nenhuma planilha gravada ainda.
           </p>
         )
       ) : (
@@ -382,43 +481,64 @@ export default function EstoqueInicial() {
   );
 }
 
-function EscolhaDeColunas({
-  aba,
-  aoEscolher,
-}: {
-  aba: Aba;
-  aoEscolher: (nome: string, campo: keyof Colunas, coluna: number) => void;
-}) {
-  const nomes = nomesDasColunas(aba);
-  const campos: [keyof Colunas, string, string][] = [
-    ['serie', 'Coluna da série', 'Não usar esta aba'],
-    ['modelo', 'Coluna do modelo', 'Não tem'],
-    ['unidade', 'Coluna da loja', 'Não tem'],
+const MODOS: { valor: Modo; texto: string }[] = [
+  { valor: 'colunas', texto: 'Modelo no alto da coluna, séries embaixo' },
+  { valor: 'linhas', texto: 'Modelo no começo da linha, séries ao lado' },
+  { valor: 'lista', texto: 'Uma máquina por linha' },
+  { valor: 'fora', texto: 'Não usar esta aba' },
+];
+
+function FormaDaAba({ aba, aoMudar }: { aba: Aba; aoMudar: (mudanca: Partial<Aba>) => void }) {
+  const campos: [keyof Colunas, string][] = [
+    ['serie', 'Coluna da série'],
+    ['modelo', 'Coluna do modelo'],
+    ['unidade', 'Coluna da loja'],
   ];
   return (
-    <fieldset className="rounded-lg border border-slate-200 px-3 pb-3">
+    <fieldset className="rounded-lg border border-slate-200 px-3 pb-3 space-y-3">
       <legend className="px-1 text-sm font-bold">Aba {aba.nome}</legend>
-      <div className="grid sm:grid-cols-3 gap-3">
-        {campos
-          .filter(([campo]) => campo === 'serie' || aba.colunas.serie >= 0)
-          .map(([campo, texto, vazio]) => (
-            <label key={campo} className={rotulo}>
-              {texto}
-              <select
-                value={aba.colunas[campo]}
-                onChange={(e) => aoEscolher(aba.nome, campo, Number(e.target.value))}
-                className={CAMPO}
-              >
-                <option value={-1}>{vazio}</option>
-                {nomes.map((n, c) => (
-                  <option key={c} value={c}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
+      <label className={rotulo}>
+        Como esta aba está organizada
+        <select value={aba.modo} onChange={(e) => aoMudar({ modo: e.target.value as Modo })} className={CAMPO}>
+          {MODOS.map((m) => (
+            <option key={m.valor} value={m.valor}>
+              {m.texto}
+            </option>
           ))}
-      </div>
+        </select>
+      </label>
+      {aba.modo === 'lista' && (
+        <>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {campos.map(([campo, texto]) => (
+              <label key={campo} className={rotulo}>
+                {texto}
+                <select
+                  value={aba.colunas[campo]}
+                  onChange={(e) => aoMudar({ colunas: { ...aba.colunas, [campo]: Number(e.target.value) } })}
+                  className={CAMPO}
+                >
+                  <option value={-1}>Não tem</option>
+                  {nomesDasColunas(aba).map((n, c) => (
+                    <option key={c} value={c}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+          <label className="flex items-start gap-3 text-sm font-medium text-slate-800">
+            <input
+              type="checkbox"
+              checked={aba.emBlocos}
+              onChange={(e) => aoMudar({ emBlocos: e.target.checked })}
+              className="mt-0.5 w-5 h-5 accent-orange-600"
+            />
+            O modelo está só na primeira linha e vale para as séries de baixo
+          </label>
+        </>
+      )}
     </fieldset>
   );
 }
@@ -437,7 +557,9 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
     (!procurado || `${x.serie} ${(x.modelo ?? '').toUpperCase().replace(/[\s-]/g, '')}`.includes(procurado));
   const linhas = comparacao.linhas.filter(serve);
   const fora = comparacao.fora.filter(serve);
-  const visiveis = filtro ? linhas.filter((l) => l.resultado === filtro) : linhas;
+  const semModelo = linhas.filter(semModeloValido);
+  const visiveis =
+    filtro === SEM_MODELO ? semModelo : filtro ? linhas.filter((l) => l.resultado === filtro) : linhas;
   const total = (r: Resultado) => linhas.filter((l) => l.resultado === r).length;
 
   async function retirar(ids: string[]) {
@@ -515,6 +637,8 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
       </div>
       <div className="flex flex-wrap gap-2">
         {botaoDeFiltro('', 'Toda a planilha', linhas.length)}
+        {(semModelo.length > 0 || filtro === SEM_MODELO) &&
+          botaoDeFiltro(SEM_MODELO, 'Sem modelo', semModelo.length)}
         {RESULTADOS.filter((r) => total(r.valor) > 0 || filtro === r.valor).map((r) =>
           botaoDeFiltro(r.valor, r.texto, total(r.valor))
         )}
@@ -552,7 +676,9 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
                     <li key={l.id} className="px-4 py-3 flex items-start gap-3">
                       <div className="min-w-0 flex-1">
                         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <strong>{l.modelo ?? 'Sem modelo'}</strong>
+                          <strong className={semModeloValido(l) ? 'text-red-700' : ''}>
+                            {semModeloValido(l) ? 'Sem modelo' : l.modelo}
+                          </strong>
                           <span className="font-semibold tracking-wider">{l.serie}</span>
                           <span className={`text-xs font-semibold border rounded px-1.5 py-0.5 ${r.cor}`}>
                             {r.texto}
@@ -565,6 +691,7 @@ function Resultados({ comparacao, aoMudar }: { comparacao: Comparacao; aoMudar: 
                             l.nf_numero && `NF ${l.nf_numero} na planilha`,
                             l.data && formatarData(l.data),
                             l.observacao,
+                            semModeloValido(l) && l.modelo_fonte && `a nota diz ${l.modelo_fonte}`,
                           ]
                             .filter(Boolean)
                             .join(' • ')}
