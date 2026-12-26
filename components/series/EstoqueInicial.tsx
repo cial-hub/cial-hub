@@ -4,7 +4,7 @@ import { ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Trash2 } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, CAMPO, diaDeHoje, formatarData } from '@/components/oficina/comum';
 import { LOJAS, useLoja } from '@/lib/lojas';
-import { Aba, Colunas, abrirAba, lerAbas, nomesDasColunas } from '@/lib/planilha';
+import { Aba, Colunas, Modo, abrirAba, lerAbas, nomesDasColunas } from '@/lib/planilha';
 import { supabase } from '@/lib/supabase';
 import { Maquina, Registro, baixarPlanilha, buscarModelos, mensagemDeErro } from './comum';
 import { CampoQuem } from './Pessoas';
@@ -193,7 +193,7 @@ export default function EstoqueInicial() {
   }, [seriesLidas]);
 
   const semLoja = leitura.itens.filter((i) => !i.unidade).length;
-  const semModelo = leitura.itens.filter((i) => !i.modelo).length;
+  const { semModelo } = leitura;
 
   function fechar() {
     setAbas([]);
@@ -219,8 +219,8 @@ export default function EstoqueInicial() {
       if (abertas.some((a) => a.linhas.length)) {
         setAbas(abertas.filter((a) => a.linhas.length));
         setArquivo(escolhido.name);
-        if (abertas.every((a) => a.colunas.serie < 0)) {
-          setErro('Não achei a coluna com os números de série. Escolha a coluna abaixo.');
+        if (abertas.every((a) => a.modo === 'fora')) {
+          setErro('Não achei números de série de 9 dígitos nesta planilha.');
         }
       } else setErro('Esta planilha está vazia.');
     } catch {
@@ -229,15 +229,9 @@ export default function EstoqueInicial() {
     setOcupado(false);
   }
 
-  function mudarBlocos(nome: string, emBlocos: boolean) {
-    setAbas((todas) => todas.map((a) => (a.nome === nome ? { ...a, emBlocos } : a)));
-  }
-
-  function escolher(nome: string, campo: keyof Colunas, coluna: number) {
+  function mudarAba(nome: string, mudanca: Partial<Aba>) {
     setErro('');
-    setAbas((todas) =>
-      todas.map((a) => (a.nome === nome ? { ...a, colunas: { ...a.colunas, [campo]: coluna } } : a))
-    );
+    setAbas((todas) => todas.map((a) => (a.nome === nome ? { ...a, ...mudanca } : a)));
   }
 
   async function lancar() {
@@ -322,36 +316,44 @@ export default function EstoqueInicial() {
           <>
             <p className="font-semibold break-words">{arquivo}</p>
             {abas.map((a) => (
-              <EscolhaDeColunas key={a.nome} aba={a} aoEscolher={escolher} aoMudarBlocos={mudarBlocos} />
+              <FormaDaAba key={a.nome} aba={a} aoMudar={(m) => mudarAba(a.nome, m)} />
             ))}
             <p className="text-slate-900">
               <strong>
                 {leitura.itens.length} {leitura.itens.length === 1 ? 'máquina lida' : 'máquinas lidas'}
               </strong>
-              {leitura.doBloco > 0 && ` • ${leitura.doBloco} com o modelo da linha de cima`}
-              {semModelo > 0 && ` • ${semModelo} sem modelo`}
+              {leitura.modelos.length > 0 &&
+                ` de ${leitura.modelos.length} ${leitura.modelos.length === 1 ? 'modelo' : 'modelos'}`}
               {semLoja > 0 && ` • ${semLoja} sem loja`}
               {leitura.outrasMarcas > 0 && ` • ${leitura.outrasMarcas} de outra marca, fora da lista`}
             </p>
-            {leitura.itens.length > 0 && (
-              <ul className="rounded-lg border border-slate-200 divide-y divide-slate-100 text-sm">
-                {leitura.itens.slice(0, 5).map((i) => (
-                  <li key={i.serie} className="px-3 py-2">
-                    <strong>{i.modelo || 'Sem modelo'}</strong>{' '}
-                    <span className="font-semibold tracking-wider">{i.serie}</span> • {i.unidade || 'Sem loja'}
-                    {i.nf && ` • NF ${i.nf}`}
-                    {i.data && ` • ${formatarData(i.data)}`}
-                  </li>
-                ))}
-                {leitura.itens.length > 5 && (
-                  <li className="px-3 py-2 text-slate-600">e mais {leitura.itens.length - 5}</li>
-                )}
-              </ul>
+            {leitura.modelos.length > 0 && (
+              <div className="rounded-lg border border-slate-200 p-3">
+                <h3 className="text-sm font-bold mb-2">Séries por modelo: confira com o Excel</h3>
+                <ul className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-sm max-h-72 overflow-y-auto">
+                  {leitura.modelos.map((m) => (
+                    <li key={m.modelo} className="flex justify-between gap-2 border-b border-slate-100 py-1">
+                      <strong>{m.modelo}</strong>
+                      <span className="tabular-nums">{m.total}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {semModelo > 0 && (
               <p role="alert" className="text-sm font-semibold text-red-700">
-                {semModelo} {semModelo === 1 ? 'série está' : 'séries estão'} sem modelo. Confira a coluna do
-                modelo antes de gravar.
+                {semModelo} {semModelo === 1 ? 'série está' : 'séries estão'} sem modelo na planilha e não{' '}
+                {semModelo === 1 ? 'vai ser gravada' : 'vão ser gravadas'}. Veja onde em &quot;não vão ser
+                gravadas&quot;.
+              </p>
+            )}
+            {leitura.comConflito > 0 && (
+              <p role="alert" className="text-sm font-semibold text-red-700">
+                {leitura.comConflito}{' '}
+                {leitura.comConflito === 1
+                  ? 'série aparece com dois modelos e não vai ser gravada'
+                  : 'séries aparecem com dois modelos e não vão ser gravadas'}
+                . Confira a plaqueta.
               </p>
             )}
             {leitura.outrasColunas.length > 0 && (
@@ -479,55 +481,63 @@ export default function EstoqueInicial() {
   );
 }
 
-function EscolhaDeColunas({
-  aba,
-  aoEscolher,
-  aoMudarBlocos,
-}: {
-  aba: Aba;
-  aoEscolher: (nome: string, campo: keyof Colunas, coluna: number) => void;
-  aoMudarBlocos: (nome: string, emBlocos: boolean) => void;
-}) {
-  const nomes = nomesDasColunas(aba);
-  const campos: [keyof Colunas, string, string][] = [
-    ['serie', 'Coluna da série', 'Não usar esta aba'],
-    ['modelo', 'Coluna do modelo', 'Não tem'],
-    ['unidade', 'Coluna da loja', 'Não tem'],
+const MODOS: { valor: Modo; texto: string }[] = [
+  { valor: 'colunas', texto: 'Modelo no alto da coluna, séries embaixo' },
+  { valor: 'linhas', texto: 'Modelo no começo da linha, séries ao lado' },
+  { valor: 'lista', texto: 'Uma máquina por linha' },
+  { valor: 'fora', texto: 'Não usar esta aba' },
+];
+
+function FormaDaAba({ aba, aoMudar }: { aba: Aba; aoMudar: (mudanca: Partial<Aba>) => void }) {
+  const campos: [keyof Colunas, string][] = [
+    ['serie', 'Coluna da série'],
+    ['modelo', 'Coluna do modelo'],
+    ['unidade', 'Coluna da loja'],
   ];
   return (
-    <fieldset className="rounded-lg border border-slate-200 px-3 pb-3">
+    <fieldset className="rounded-lg border border-slate-200 px-3 pb-3 space-y-3">
       <legend className="px-1 text-sm font-bold">Aba {aba.nome}</legend>
-      <div className="grid sm:grid-cols-3 gap-3">
-        {campos
-          .filter(([campo]) => campo === 'serie' || aba.colunas.serie >= 0)
-          .map(([campo, texto, vazio]) => (
-            <label key={campo} className={rotulo}>
-              {texto}
-              <select
-                value={aba.colunas[campo]}
-                onChange={(e) => aoEscolher(aba.nome, campo, Number(e.target.value))}
-                className={CAMPO}
-              >
-                <option value={-1}>{vazio}</option>
-                {nomes.map((n, c) => (
-                  <option key={c} value={c}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
+      <label className={rotulo}>
+        Como esta aba está organizada
+        <select value={aba.modo} onChange={(e) => aoMudar({ modo: e.target.value as Modo })} className={CAMPO}>
+          {MODOS.map((m) => (
+            <option key={m.valor} value={m.valor}>
+              {m.texto}
+            </option>
           ))}
-      </div>
-      {aba.colunas.serie >= 0 && aba.colunas.modelo >= 0 && (
-        <label className="mt-3 flex items-start gap-3 text-sm font-medium text-slate-800">
-          <input
-            type="checkbox"
-            checked={aba.emBlocos}
-            onChange={(e) => aoMudarBlocos(aba.nome, e.target.checked)}
-            className="mt-0.5 w-5 h-5 accent-orange-600"
-          />
-          O modelo está só na primeira linha e vale para as séries de baixo
-        </label>
+        </select>
+      </label>
+      {aba.modo === 'lista' && (
+        <>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {campos.map(([campo, texto]) => (
+              <label key={campo} className={rotulo}>
+                {texto}
+                <select
+                  value={aba.colunas[campo]}
+                  onChange={(e) => aoMudar({ colunas: { ...aba.colunas, [campo]: Number(e.target.value) } })}
+                  className={CAMPO}
+                >
+                  <option value={-1}>Não tem</option>
+                  {nomesDasColunas(aba).map((n, c) => (
+                    <option key={c} value={c}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+          <label className="flex items-start gap-3 text-sm font-medium text-slate-800">
+            <input
+              type="checkbox"
+              checked={aba.emBlocos}
+              onChange={(e) => aoMudar({ emBlocos: e.target.checked })}
+              className="mt-0.5 w-5 h-5 accent-orange-600"
+            />
+            O modelo está só na primeira linha e vale para as séries de baixo
+          </label>
+        </>
       )}
     </fieldset>
   );
