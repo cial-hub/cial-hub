@@ -2,6 +2,7 @@
 
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
+import { principalPrimeiro } from '@/lib/catalogo';
 import { supabase } from '@/lib/supabase';
 import { BOTAO, BOTAO_CLARO, CAMPO, DadosDaOrdem, mesmoTexto } from './comum';
 
@@ -47,9 +48,8 @@ export default function FormularioDaOrdem({
         .from('equipamentos')
         .select('id, marca, categoria, modelo, foto_capa_url')
         .eq('ativo', true)
-        .order('modelo')
         .returns<Maquina[]>();
-      if (lista) setCatalogo(lista);
+      if (lista) setCatalogo(principalPrimeiro(lista));
     }
     carregarCatalogo();
   }, []);

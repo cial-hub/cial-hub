@@ -82,6 +82,17 @@ export const agruparPorMarca = (maquinas: Maquina[]) =>
     (a, b) => Number(ehMarcaPrincipal(b)) - Number(ehMarcaPrincipal(a))
   );
 
+// Para listas corridas, sem separação por marca: a marca principal vem antes das outras
+export function principalPrimeiro<T extends { marca: string; modelo: string }>(maquinas: T[]) {
+  const ordem = (m: T) => Number(normalizar(m.marca) !== MARCA_PRINCIPAL);
+  return [...maquinas].sort(
+    (a, b) =>
+      ordem(a) - ordem(b) ||
+      a.marca.localeCompare(b.marca, 'pt-BR') ||
+      a.modelo.localeCompare(b.modelo, 'pt-BR', { numeric: true })
+  );
+}
+
 // Dentro do tipo, MS 162 vem antes de MS 1000
 export const agruparPorTipo = (maquinas: Maquina[]) =>
   agrupar(

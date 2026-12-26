@@ -3,38 +3,30 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check, ClipboardCopy, Copy, Layers, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, ClipboardCopy, Copy, Layers, Pencil, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { nomeDaMarca } from '@/lib/catalogo';
 import { supabase } from '@/lib/supabase';
 import FormularioDaOrdem from './FormularioDaOrdem';
+import EnviarOrdem from './EnviarOrdem';
 import IncluirItem from './IncluirItem';
 import {
   BOTAO,
   BOTAO_CLARO,
   COLUNAS_ORDEM,
   DadosDaOrdem,
+  Item,
   NUMERO_REPETIDO,
   Ordem,
+  codigoInterno,
   descreverMaquina,
+  ehMaoDeObra,
   formatarData,
   formatarMoeda,
   lerNumero,
   mesmoTexto,
+  totalDosItens,
+  valorDoItem,
 } from './comum';
-
-interface Item {
-  id: string;
-  codigo: string | null;
-  descricao: string;
-  quantidade: number;
-  preco_unitario: number | null;
-  pecas: {
-    marca: string;
-    sku_infopoint: string | null;
-    estoque_cache: number | null;
-    endereco_estoque: string | null;
-  } | null;
-}
 
 type MudancaNoItem = Partial<Pick<Item, 'quantidade' | 'preco_unitario'>>;
 
@@ -52,9 +44,8 @@ function numeroComVirgula(valor: number, casas = 0) {
 // que sobra quando a peça ainda não está ligada à Infopoint.
 function codigosDoItem(item: Item) {
   const codigos: { sistema: string; codigo: string }[] = [];
-  if (item.pecas?.sku_infopoint) {
-    codigos.push({ sistema: 'Infopoint', codigo: item.pecas.sku_infopoint });
-  }
+  const interno = codigoInterno(item);
+  if (interno) codigos.push({ sistema: 'Infopoint', codigo: interno });
   if (item.codigo) {
     codigos.push({
       sistema: item.pecas ? nomeDaMarca(item.pecas.marca) : 'Código',
@@ -74,6 +65,8 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
   const [editando, setEditando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [confirmandoExclusao, setConfirmandoExclusao] = useState(false);
+  // Pergunta aberta no fim da tela, antes de salvar ou de passar para "Já lançadas"
+  const [pergunta, setPergunta] = useState<'' | 'sem-mao-de-obra' | 'lancada'>('');
   const [copiado, setCopiado] = useState('');
 
   const carregar = useCallback(async () => {
@@ -83,7 +76,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
       supabase
         .from('ordem_servico_itens')
         .select(
-          'id, codigo, descricao, quantidade, preco_unitario, pecas(marca, sku_infopoint, estoque_cache, endereco_estoque)'
+          'id, codigo, servico_codigo, descricao, quantidade, preco_unitario, pecas(marca, sku_infopoint, estoque_cache, endereco_estoque)'
         )
         .eq('ordem_id', id)
         .order('criado_em')
@@ -144,6 +137,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
     if (error) return;
     setOrdem(data);
     setEditando(false);
+    setPergunta('');
   }
 
   async function excluirOrdem() {
@@ -197,9 +191,22 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
   }
 
   const aberta = ordem.situacao === 'aberta';
-  const total = itens.reduce((soma, i) => soma + (i.preco_unitario ?? 0) * i.quantidade, 0);
+  const total = totalDosItens(itens);
+  const temMaoDeObra = itens.some(ehMaoDeObra);
   const semPreco = itens.filter((i) => i.preco_unitario === null).length;
   const { id: _id, situacao: _situacao, ...dados } = ordem;
+
+  // Os itens já estão gravados: salvar confere a mão de obra e volta para a lista
+  function salvarEmOrcamento() {
+    router.push(`/oficina?salva=${ordem!.numero}`);
+  }
+
+  function irParaMaoDeObra() {
+    setPergunta('');
+    const secao = document.getElementById('incluir-na-os');
+    secao?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    secao?.querySelector('button')?.focus({ preventScroll: true });
+  }
 
   function copiarLista() {
     // Vai o primeiro código de cada peça; quando não é o da Infopoint, a linha avisa
@@ -294,7 +301,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
         )}
       </section>
 
-      {aberta && <IncluirItem ordemId={id} aoIncluir={carregar} />}
+      {aberta && <IncluirItem ordem={ordem} itens={itens} aoIncluir={carregar} />}
 
       <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
@@ -391,7 +398,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
                 <div className="w-24 text-right text-sm font-bold">
                   {i.preco_unitario === null
                     ? '—'
-                    : formatarMoeda(i.preco_unitario * i.quantidade)}
+                    : formatarMoeda(valorDoItem(i))}
                 </div>
                 {aberta && (
                   <button
@@ -420,17 +427,69 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
         )}
       </section>
 
+      {itens.length > 0 && <EnviarOrdem ordem={ordem} itens={itens} />}
+
+      {aberta && pergunta === 'sem-mao-de-obra' && !temMaoDeObra && (
+        <div role="alert" className="rounded-xl bg-amber-50 border border-amber-300 text-amber-950 p-4">
+          <p className="font-semibold">Falta a mão de obra nesta OS.</p>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button type="button" onClick={irParaMaoDeObra} className={BOTAO}>
+              Incluir mão de obra
+            </button>
+            <button type="button" onClick={salvarEmOrcamento} className={BOTAO_CLARO}>
+              Salvar sem mão de obra
+            </button>
+          </div>
+        </div>
+      )}
+
+      {aberta && pergunta === 'lancada' && (
+        <div role="alert" className="rounded-xl bg-amber-50 border border-amber-300 text-amber-950 p-4">
+          <p className="font-semibold">A OS {ordem.numero} já foi lançada no sistema?</p>
+          <p className="text-sm mt-1">
+            Ela sai de &quot;Em orçamento&quot; e vai para &quot;Já lançadas no sistema&quot;.
+            {!temMaoDeObra && ' Atenção: ela está sem mão de obra.'}
+          </p>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button
+              type="button"
+              disabled={salvando}
+              onClick={() => salvarOrdem({ situacao: 'lancada' })}
+              className={BOTAO}
+            >
+              <Check className="w-4 h-4" />
+              Sim, já lancei
+            </button>
+            <button type="button" onClick={() => setPergunta('')} className={BOTAO_CLARO}>
+              Ainda não
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         {aberta ? (
-          <button
-            type="button"
-            disabled={salvando || itens.length === 0}
-            onClick={() => salvarOrdem({ situacao: 'lancada' })}
-            className={BOTAO}
-          >
-            <Check className="w-4 h-4" />
-            Concluir OS
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                temMaoDeObra ? salvarEmOrcamento() : setPergunta('sem-mao-de-obra')
+              }
+              className={BOTAO}
+            >
+              <Save className="w-4 h-4" />
+              Salvar em orçamento
+            </button>
+            <button
+              type="button"
+              disabled={salvando || itens.length === 0}
+              onClick={() => setPergunta('lancada')}
+              className={BOTAO_CLARO}
+            >
+              <Check className="w-4 h-4" />
+              Já lancei no sistema
+            </button>
+          </div>
         ) : (
           <button
             type="button"

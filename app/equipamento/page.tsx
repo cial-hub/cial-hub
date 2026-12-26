@@ -7,7 +7,7 @@ import CampoQuantidade from '@/components/CampoQuantidade';
 import Logo from '@/components/Logo';
 import SalvarOrcamento from '@/components/SalvarOrcamento';
 import { precoDoCadastro } from '@/lib/orcamento';
-import { linkDoCatalogo, nomeDaMarca, nomeDoTipo } from '@/lib/catalogo';
+import { linkDoCatalogo, nomeDaMarca, nomeDoTipo, principalPrimeiro } from '@/lib/catalogo';
 import { useLoja } from '@/lib/lojas';
 import { supabase } from '@/lib/supabase';
 import LevarParaOficina from '@/components/LevarParaOficina';
@@ -125,9 +125,8 @@ function EquipamentoConteudo() {
         const { data: todos } = await supabase
           .from('equipamentos')
           .select('*')
-          .eq('ativo', true)
-          .order('marca', { ascending: true });
-        if (todos) setLista(todos);
+          .eq('ativo', true);
+        if (todos) setLista(principalPrimeiro(todos as Equipamento[]));
         setCarregando(false);
         return;
       }

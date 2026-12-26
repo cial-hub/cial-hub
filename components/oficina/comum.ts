@@ -9,6 +9,22 @@ export interface Ordem {
   situacao: 'aberta' | 'lancada';
 }
 
+export interface Item {
+  id: string;
+  codigo: string | null;
+  // Código na Infopoint quando o item é um serviço (revisão, mão de obra)
+  servico_codigo: string | null;
+  descricao: string;
+  quantidade: number;
+  preco_unitario: number | null;
+  pecas: {
+    marca: string;
+    sku_infopoint: string | null;
+    estoque_cache: number | null;
+    endereco_estoque: string | null;
+  } | null;
+}
+
 export type DadosDaOrdem = Omit<Ordem, 'id' | 'situacao'>;
 
 export const COLUNAS_ORDEM =
@@ -34,6 +50,25 @@ export function mesmoTexto(a: string | null, b: string | null) {
 
 export function descreverMaquina(o: { maquina: string | null; modelo: string | null }) {
   return [o.maquina, o.modelo].filter(Boolean).join(' • ') || 'Máquina não informada';
+}
+
+// Único código que o cliente pode ver; o da STIHL fica só para a equipe
+export function codigoInterno(item: Item) {
+  return item.servico_codigo ?? item.pecas?.sku_infopoint ?? null;
+}
+
+// Serviço da Infopoint ou item digitado à mão com esse nome
+export function ehMaoDeObra(item: Item) {
+  return Boolean(item.servico_codigo) || /m[aã]o de obra|revis[aã]o/i.test(item.descricao);
+}
+
+export function valorDoItem(item: Item) {
+  // Em centavos, para a soma bater com o que aparece em cada linha
+  return Math.round((item.preco_unitario ?? 0) * item.quantidade * 100) / 100;
+}
+
+export function totalDosItens(itens: Item[]) {
+  return itens.reduce((soma, i) => soma + Math.round(valorDoItem(i) * 100), 0) / 100;
 }
 
 export function formatarMoeda(valor: number) {
