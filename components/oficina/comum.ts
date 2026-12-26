@@ -57,6 +57,11 @@ export function codigoInterno(item: Item) {
   return item.servico_codigo ?? item.pecas?.sku_infopoint ?? null;
 }
 
+// Serviço da Infopoint ou item digitado à mão com esse nome
+export function ehMaoDeObra(item: Item) {
+  return Boolean(item.servico_codigo) || /m[aã]o de obra|revis[aã]o/i.test(item.descricao);
+}
+
 export function valorDoItem(item: Item) {
   // Em centavos, para a soma bater com o que aparece em cada linha
   return Math.round((item.preco_unitario ?? 0) * item.quantidade * 100) / 100;

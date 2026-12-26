@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { ChevronRight, Plus, Search } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Check, ChevronRight, Plus, Search } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import FormularioDaOrdem from './FormularioDaOrdem';
 import {
@@ -22,6 +22,8 @@ const LIMITE = 100;
 
 export default function ListaDeOrdens() {
   const router = useRouter();
+  // Número da OS que acabou de ser salva, para a pessoa ver onde ela ficou
+  const salva = useSearchParams().get('salva')?.replace(/\D/g, '');
   const [situacao, setSituacao] = useState<Ordem['situacao']>('aberta');
   const [busca, setBusca] = useState('');
   // Período pela data da etiqueta; vazio = sem limite
@@ -146,6 +148,18 @@ export default function ListaDeOrdens() {
 
   return (
     <section>
+      {salva && (
+        <p
+          role="status"
+          className="mb-4 flex items-center gap-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm p-3"
+        >
+          <Check className="w-4 h-4 shrink-0" />
+          <span>
+            <strong>OS {salva} salva em orçamento.</strong> Depois de lançar no sistema, abra a OS e
+            confirme.
+          </span>
+        </p>
+      )}
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <div className="relative flex-1">
           <Search className="w-5 h-5 text-slate-400 absolute left-3 top-3" />

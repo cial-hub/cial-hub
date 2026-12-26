@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check, ClipboardCopy, Copy, Layers, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, ClipboardCopy, Copy, Layers, Pencil, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { nomeDaMarca } from '@/lib/catalogo';
 import { supabase } from '@/lib/supabase';
 import FormularioDaOrdem from './FormularioDaOrdem';
@@ -19,6 +19,7 @@ import {
   Ordem,
   codigoInterno,
   descreverMaquina,
+  ehMaoDeObra,
   formatarData,
   formatarMoeda,
   lerNumero,
@@ -64,6 +65,8 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
   const [editando, setEditando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [confirmandoExclusao, setConfirmandoExclusao] = useState(false);
+  // Pergunta aberta no fim da tela, antes de salvar ou de passar para "Já lançadas"
+  const [pergunta, setPergunta] = useState<'' | 'sem-mao-de-obra' | 'lancada'>('');
   const [copiado, setCopiado] = useState('');
 
   const carregar = useCallback(async () => {
@@ -134,6 +137,7 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
     if (error) return;
     setOrdem(data);
     setEditando(false);
+    setPergunta('');
   }
 
   async function excluirOrdem() {
@@ -188,8 +192,21 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
 
   const aberta = ordem.situacao === 'aberta';
   const total = totalDosItens(itens);
+  const temMaoDeObra = itens.some(ehMaoDeObra);
   const semPreco = itens.filter((i) => i.preco_unitario === null).length;
   const { id: _id, situacao: _situacao, ...dados } = ordem;
+
+  // Os itens já estão gravados: salvar confere a mão de obra e volta para a lista
+  function salvarEmOrcamento() {
+    router.push(`/oficina?salva=${ordem!.numero}`);
+  }
+
+  function irParaMaoDeObra() {
+    setPergunta('');
+    const secao = document.getElementById('incluir-na-os');
+    secao?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    secao?.querySelector('button')?.focus({ preventScroll: true });
+  }
 
   function copiarLista() {
     // Vai o primeiro código de cada peça; quando não é o da Infopoint, a linha avisa
@@ -412,17 +429,67 @@ export default function DetalheDaOrdem({ id }: { id: string }) {
 
       {itens.length > 0 && <EnviarOrdem ordem={ordem} itens={itens} />}
 
+      {aberta && pergunta === 'sem-mao-de-obra' && !temMaoDeObra && (
+        <div role="alert" className="rounded-xl bg-amber-50 border border-amber-300 text-amber-950 p-4">
+          <p className="font-semibold">Falta a mão de obra nesta OS.</p>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button type="button" onClick={irParaMaoDeObra} className={BOTAO}>
+              Incluir mão de obra
+            </button>
+            <button type="button" onClick={salvarEmOrcamento} className={BOTAO_CLARO}>
+              Salvar sem mão de obra
+            </button>
+          </div>
+        </div>
+      )}
+
+      {aberta && pergunta === 'lancada' && (
+        <div role="alert" className="rounded-xl bg-amber-50 border border-amber-300 text-amber-950 p-4">
+          <p className="font-semibold">A OS {ordem.numero} já foi lançada no sistema?</p>
+          <p className="text-sm mt-1">
+            Ela sai de &quot;Em orçamento&quot; e vai para &quot;Já lançadas no sistema&quot;.
+            {!temMaoDeObra && ' Atenção: ela está sem mão de obra.'}
+          </p>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button
+              type="button"
+              disabled={salvando}
+              onClick={() => salvarOrdem({ situacao: 'lancada' })}
+              className={BOTAO}
+            >
+              <Check className="w-4 h-4" />
+              Sim, já lancei
+            </button>
+            <button type="button" onClick={() => setPergunta('')} className={BOTAO_CLARO}>
+              Ainda não
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         {aberta ? (
-          <button
-            type="button"
-            disabled={salvando || itens.length === 0}
-            onClick={() => salvarOrdem({ situacao: 'lancada' })}
-            className={BOTAO}
-          >
-            <Check className="w-4 h-4" />
-            Concluir OS
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                temMaoDeObra ? salvarEmOrcamento() : setPergunta('sem-mao-de-obra')
+              }
+              className={BOTAO}
+            >
+              <Save className="w-4 h-4" />
+              Salvar em orçamento
+            </button>
+            <button
+              type="button"
+              disabled={salvando || itens.length === 0}
+              onClick={() => setPergunta('lancada')}
+              className={BOTAO_CLARO}
+            >
+              <Check className="w-4 h-4" />
+              Já lancei no sistema
+            </button>
+          </div>
         ) : (
           <button
             type="button"

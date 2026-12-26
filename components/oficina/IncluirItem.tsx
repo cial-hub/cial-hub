@@ -192,7 +192,10 @@ export default function IncluirItem({
   }
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+    <section
+      id="incluir-na-os"
+      className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm"
+    >
       <h3 className="font-bold mb-3">Incluir peça ou serviço</h3>
       {revisoes.length > 0 && (
         <div className="mb-4">
