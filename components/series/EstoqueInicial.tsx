@@ -12,7 +12,6 @@ import {
   Modo,
   abrirAba,
   lerAbas,
-  lerSinais,
   linhaDoModelo,
   nomesDasColunas,
 } from '@/lib/planilha';
@@ -182,9 +181,10 @@ export default function EstoqueInicial() {
     const mudou = [
       i.modelo !== (antes.modelo ?? '') && `modelo ${i.modelo}, estava ${antes.modelo ?? 'sem modelo'}`,
       unidade && unidade !== antes.unidade && `loja ${unidade}, estava ${antes.unidade ?? 'sem loja'}`,
+      i.semLoja && antes.unidade && `sem loja, estava ${antes.unidade}`,
       i.observacao && i.observacao !== antes.observacao && `anotação ${i.observacao}`,
     ].filter(Boolean);
-    return mudou.length ? [{ ...i, unidade, onde: mudou.join('; ') }] : [];
+    return mudou.length ? [{ ...i, unidade, sem_loja: i.semLoja, onde: mudou.join('; ') }] : [];
   });
   const iguais = repetidas.filter((r) => !corrigidas.some((c) => c.serie === r.serie));
   const noEstoque = novos.flatMap((i) => {
@@ -213,10 +213,6 @@ export default function EstoqueInicial() {
 
   const semLoja = leitura.itens.filter((i) => !i.unidade).length;
   const { semModelo } = leitura;
-  const marcas = new Set(abas.flatMap((a) => Object.values(a.sinais)));
-  const sinais = Array.from(marcas)
-    .map((m) => [m, leitura.itens.filter((i) => i.observacao.split('. ').includes(m)).length] as const)
-    .filter(([, total]) => total);
 
   function fechar() {
     setAbas([]);
@@ -238,13 +234,8 @@ export default function EstoqueInicial() {
     try {
       // Só baixa o leitor de Excel quando alguém abre uma planilha
       const { default: lerExcel } = await import('read-excel-file/browser');
-      const { coresDaPlanilha } = await import('@/lib/coresDaPlanilha');
       const lidas = await lerExcel(escolhido);
-      const cores = coresDaPlanilha(await escolhido.arrayBuffer());
-      const abertas = lerSinais(
-        lidas.map((a) => abrirAba(a.sheet, a.data as Aba['linhas'], modelos ?? [])),
-        cores
-      );
+      const abertas = lidas.map((a) => abrirAba(a.sheet, a.data as Aba['linhas'], modelos ?? []));
       if (abertas.some((a) => a.linhas.length)) {
         setAbas(abertas.filter((a) => a.linhas.length));
         setArquivo(escolhido.name);
@@ -419,18 +410,6 @@ export default function EstoqueInicial() {
                 } dentro da planilha; cada uma é gravada uma vez só`}
                 lista={leitura.repetidas}
               />
-            )}
-            {sinais.length > 0 && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                <p className="font-semibold">Marcadas na planilha, para conferir antes de contar como estoque</p>
-                <ul>
-                  {sinais.map(([texto, total]) => (
-                    <li key={texto}>
-                      {texto}: {total}
-                    </li>
-                  ))}
-                </ul>
-              </div>
             )}
             {corrigidas.length > 0 && (
               <details className="text-sm text-sky-950 bg-sky-50 border border-sky-700 rounded-lg p-3">
