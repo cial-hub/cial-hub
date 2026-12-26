@@ -29,7 +29,12 @@ export default function LancarDoWhatsApp({ aoLancar }: { aoLancar: (aviso: strin
       p_itens: itens,
     });
     setEnviando(false);
-    if (error) return setErro('Não foi possível lançar. Confira a internet e tente de novo.');
+    if (error)
+      return setErro(
+        error.code === '23505'
+          ? error.message
+          : 'Não foi possível lançar. Confira a internet e tente de novo.'
+      );
     setTexto('');
     setQuem('');
     aoLancar(`Pedido nº ${data} lançado para ${loja}.`);

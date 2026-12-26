@@ -74,6 +74,10 @@ export function agruparPorPedido(itens: ItemPedido[]): PedidoDaLoja[] {
   }));
 }
 
+// O que já foi todo para um pedido formalizado sai dos solicitados e fica só no relatório
+export const jaFormalizada = (i: ItemPedido) =>
+  i.destino === 'resolvido' && i.comprada > 0 && i.separada === 0;
+
 export const podeAlterar = (i: { separada: number; comprada: number; cancelado: boolean }) =>
   i.separada + i.comprada === 0 && !i.cancelado;
 
@@ -119,7 +123,9 @@ export interface LinhaDaFabrica {
 }
 
 // Uma linha por código original, somando as lojas
-export function linhasDaFabrica(itens: ItemDaFabrica[]): LinhaDaFabrica[] {
+export function linhasDaFabrica(
+  itens: Pick<ItemDaFabrica, 'item_id' | 'codigo' | 'quantidade'>[]
+): LinhaDaFabrica[] {
   const linhas = new Map<string, LinhaDaFabrica>();
   for (const { item_id, codigo, quantidade } of itens) {
     const stihl = CODIGO_STIHL.test(codigo);
@@ -131,9 +137,71 @@ export function linhasDaFabrica(itens: ItemDaFabrica[]): LinhaDaFabrica[] {
   return Array.from(linhas.values()).sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR'));
 }
 
+// A STIHL só aceita os códigos dela: o .txt sai separado das outras marcas
+export const FABRICAS = [
+  { nome: 'STIHL', arquivo: 'stihl', stihl: true },
+  { nome: 'Outras marcas', arquivo: 'outras-marcas', stihl: false },
+];
+
 // Formato provisório: falta um arquivo de exemplo aceito pela STIHL. Para ajustar, mude só aqui.
 export function textoDaFabrica(linhas: LinhaDaFabrica[]) {
   return linhas.map((l) => `${l.codigo};${l.quantidade}\r\n`).join('');
+}
+
+// Peça de um orçamento que a loja não tem e ninguém pediu ainda, de pecas_do_orcamento()
+export interface PecaDoOrcamento {
+  id: string;
+  orcamento_id: string;
+  orcamento: number;
+  cliente: string | null;
+  equipamento: string | null;
+  criado_em: string;
+  codigo: string;
+  codigo_infopoint: string | null;
+  nome: string;
+  numero_desenho: string | null;
+  falta: number;
+  // Falso quando a peça tem preço, mas não estava na prateleira
+  sob_consulta: boolean;
+  dispensada: boolean;
+  // Pedido da mesma loja que já espera esta peça
+  pedido_aberto: number | null;
+  pode_somar: boolean;
+}
+
+export interface ItemFormalizado {
+  item_id: string;
+  codigo: string;
+  codigo_infopoint: string | null;
+  nome: string;
+  quantidade: number;
+  pedido: number;
+  loja: string;
+  quem_pediu: string;
+  observacao: string | null;
+}
+
+export interface Formalizado {
+  numero: number;
+  quem: string;
+  criado_em: string;
+  itens: ItemFormalizado[];
+}
+
+// Uma linha por código, com o que cada loja pediu
+export function linhasDoRelatorio(itens: ItemFormalizado[]) {
+  const linhas = new Map<string, { peca: ItemFormalizado; total: number; pedidos: string[] }>();
+  for (const i of itens) {
+    const linha = linhas.get(i.codigo) ?? { peca: i, total: 0, pedidos: [] };
+    linha.total += i.quantidade;
+    linha.pedidos.push(
+      [`${i.loja}: ${i.quantidade} un.`, `pedido nº ${i.pedido}`, i.quem_pediu, i.observacao]
+        .filter(Boolean)
+        .join(' • ')
+    );
+    linhas.set(i.codigo, linha);
+  }
+  return Array.from(linhas.values());
 }
 
 export function situacaoParaFilial(i: ItemPedido) {

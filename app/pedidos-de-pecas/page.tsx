@@ -4,9 +4,11 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, PackagePlus, RefreshCw } from 'lucide-react';
 import Logo from '@/components/Logo';
-import ArquivoDaFabrica from '@/components/pedidos/ArquivoDaFabrica';
 import CartaoDoPedido from '@/components/pedidos/CartaoDoPedido';
+import FormalizarPedido from '@/components/pedidos/FormalizarPedido';
 import LancarDoWhatsApp from '@/components/pedidos/LancarDoWhatsApp';
+import PecasDoOrcamento from '@/components/pedidos/PecasDoOrcamento';
+import PedidosFormalizados from '@/components/pedidos/PedidosFormalizados';
 import { Etiqueta, Foto, NoDesenho, Peca, Repetido } from '@/components/pedidos/PecaDoPedido';
 import { useLoja } from '@/lib/lojas';
 import {
@@ -14,13 +16,14 @@ import {
   Cabecalho,
   Finalidade,
   FINALIDADES,
+  Formalizado,
   ItemPedido,
+  jaFormalizada,
   listaDeCompra,
+  PecaDoOrcamento,
   PedidoDaLoja,
 } from '@/lib/pedidosInternos';
 import { supabase } from '@/lib/supabase';
-
-type Acao = 'separar' | 'comprar' | 'cancelar';
 
 const BOTAO =
   'px-3 py-2 rounded-lg text-sm font-semibold transition disabled:opacity-50 whitespace-nowrap';
@@ -71,22 +74,31 @@ export default function PedidosDasFiliaisPage() {
     'carregando'
   );
   const [cabecalhos, setCabecalhos] = useState<Cabecalho[]>([]);
-  const [aba, setAba] = useState<'pedidos' | 'compra'>('pedidos');
+  const [aba, setAba] = useState<'pedidos' | 'compra' | 'formalizados'>('pedidos');
+  const [doOrcamento, setDoOrcamento] = useState<PecaDoOrcamento[]>([]);
+  const [formalizados, setFormalizados] = useState<Formalizado[]>([]);
+  // Administrador ou gerente entrou em Formalizar pedido
+  const [liberado, setLiberado] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState('');
 
   const carregar = useCallback(async () => {
     if (!supabase) return setSituacao('erro');
-    const [resposta, recebe, lista] = await Promise.all([
+    const [resposta, recebe, lista, faltam, relatorio] = await Promise.all([
       supabase.rpc('pedidos_internos_painel'),
       supabase.rpc('loja_matriz'),
       supabase.rpc('pedidos_internos_cabecalhos'),
+      supabase.rpc('pecas_do_orcamento'),
+      supabase.rpc('pedidos_formalizados_lista'),
     ]);
     if (resposta.error?.code === '42501') return setSituacao('sem-acesso');
-    if (resposta.error || recebe.error || lista.error) return setSituacao('erro');
+    if (resposta.error || recebe.error || lista.error || faltam.error || relatorio.error)
+      return setSituacao('erro');
     setItens(resposta.data);
     setMatriz(recebe.data);
     setCabecalhos(lista.data);
+    setDoOrcamento(faltam.data);
+    setFormalizados(relatorio.data);
     setSituacao('pronto');
   }, []);
 
@@ -94,13 +106,13 @@ export default function PedidosDasFiliaisPage() {
     if (loja) carregar();
   }, [loja, carregar]);
 
-  async function resolver(acao: Acao, alvos: { id: string; quantidade: number }[]) {
+  async function cancelarItem(id: string) {
     if (!supabase || ocupado) return;
     setOcupado(true);
     setAviso('');
     const { error } = await supabase.rpc('pedido_interno_resolver', {
-      p_acao: acao,
-      p_itens: alvos,
+      p_acao: 'cancelar',
+      p_itens: [{ id, quantidade: 0 }],
     });
     if (error)
       setAviso('Não foi possível gravar. A lista foi atualizada: confira e tente de novo.');
@@ -112,7 +124,7 @@ export default function PedidosDasFiliaisPage() {
   const vistos = filtro ? itens.filter((i) => i.finalidade === filtro) : itens;
   const recebe = loja === matriz;
   const compras = listaDeCompra(vistos);
-  const pedidos = agruparPorPedido(vistos);
+  const pedidos = agruparPorPedido(vistos.filter((i) => !jaFormalizada(i)));
   const abertos = pedidos.filter((p) => p.aberto);
   const atendidos = pedidos.filter((p) => !p.aberto).reverse();
   const leituras = itens.flatMap((i) => (i.saldo_lido_em ? [i.saldo_lido_em] : [])).sort();
@@ -121,7 +133,7 @@ export default function PedidosDasFiliaisPage() {
   const cancelar = (i: ItemPedido) => (
     <button
       disabled={ocupado}
-      onClick={() => resolver('cancelar', [{ id: i.item_id, quantidade: 0 }])}
+      onClick={() => cancelarItem(i.item_id)}
       aria-label={`Cancelar ${i.codigo} do pedido ${i.numero}`}
       className={`${BOTAO} text-slate-600 hover:bg-slate-100`}
     >
@@ -139,8 +151,14 @@ export default function PedidosDasFiliaisPage() {
     />
   );
 
+  const pedidoNoAviso = (texto: string) => {
+    setAviso(texto);
+    return carregar();
+  };
+
   const listaDePedidos = (
     <>
+      <PecasDoOrcamento pecas={doOrcamento} aoPedir={pedidoNoAviso} aoFalhar={carregar} />
       <Secao titulo="Em andamento" vazio="Nenhum pedido em andamento.">
         {abertos.map(cartao)}
       </Secao>
@@ -220,44 +238,43 @@ export default function PedidosDasFiliaisPage() {
           <p role="alert" className="text-red-700 text-center py-12">
             Não foi possível carregar os pedidos. Confira a internet e toque em Atualizar.
           </p>
-        ) : !recebe ? (
-          listaDePedidos
         ) : (
           <>
             <div
               role="group"
               aria-label="O que mostrar"
-              className="mb-5 flex border-b border-slate-300"
+              className="mb-5 flex overflow-x-auto border-b border-slate-300"
             >
               {(
                 [
                   ['pedidos', `Pedidos (${abertos.length})`],
                   ['compra', `Lista de compra (${compras.length})`],
+                  ['formalizados', `Formalizados (${formalizados.length})`],
                 ] as const
-              ).map(([valor, titulo]) => (
-                <button
-                  key={valor}
-                  onClick={() => setAba(valor)}
-                  aria-pressed={aba === valor}
-                  className={`-mb-px border-b-2 px-4 py-2 font-semibold ${
-                    aba === valor
-                      ? 'border-orange-600 text-orange-700'
-                      : 'border-transparent text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {titulo}
-                </button>
-              ))}
+              )
+                .filter(([valor]) => recebe || valor !== 'compra')
+                .map(([valor, titulo]) => (
+                  <button
+                    key={valor}
+                    onClick={() => {
+                      setAba(valor);
+                      setAviso('');
+                    }}
+                    aria-pressed={aba === valor}
+                    className={`whitespace-nowrap border-b-2 px-3 py-2 sm:px-4 font-semibold ${
+                      aba === valor
+                        ? 'border-orange-600 text-orange-700'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {titulo}
+                  </button>
+                ))}
             </div>
             {/* A aba escondida continua montada, para não perder o que foi digitado ou liberado */}
             <div hidden={aba !== 'pedidos'}>
-              <LancarDoWhatsApp
-                aoLancar={(texto) => {
-                  setAviso(texto);
-                  carregar();
-                }}
-              />
-              {ultimaLeitura && (
+              {recebe && <LancarDoWhatsApp aoLancar={pedidoNoAviso} />}
+              {recebe && ultimaLeitura && (
                 <p className="text-xs text-slate-600 mb-4">
                   Saldo do estoque 1 lido da Infopoint em{' '}
                   {new Date(ultimaLeitura).toLocaleString('pt-BR', {
@@ -269,45 +286,49 @@ export default function PedidosDasFiliaisPage() {
               )}
               {listaDePedidos}
             </div>
-            <div hidden={aba !== 'compra'}>
-              <ArquivoDaFabrica
-                itens={itens}
-                finalidade={filtro}
-                ocupado={ocupado}
-                aoPedir={(alvos) => resolver('comprar', alvos)}
+            {recebe && (
+              <div hidden={aba !== 'compra'}>
+                <FormalizarPedido
+                  itens={itens}
+                  finalidade={filtro}
+                  aoLiberar={setLiberado}
+                  aoFormalizar={(numero) => {
+                    setAba('formalizados');
+                    pedidoNoAviso(
+                      `Pedido formalizado nº ${numero} pronto. Baixe o arquivo abaixo.`
+                    );
+                  }}
+                  aoFalhar={carregar}
+                />
+                <Secao titulo="Lista de compra" vazio="Nada para comprar.">
+                  {compras.map((c) => (
+                    <li key={c.codigo} className={LINHA}>
+                      <Foto i={c.itens.find((i) => i.desenho_url) ?? c.itens[0]} />
+                      <div className="flex-1 min-w-0">
+                        <Peca i={c} />
+                        {c.itens.map((i) => (
+                          <div key={i.item_id} className="flex flex-wrap items-center gap-x-2">
+                            <span className="text-sm font-semibold">{i.comprar} un.</span>
+                            <Etiqueta finalidade={i.finalidade} />
+                            <NoDesenho i={i} />
+                            <Origem i={i} />
+                            {i.repetido && <Repetido />}
+                            {i.da_matriz === 0 && cancelar(i)}
+                          </div>
+                        ))}
+                      </div>
+                      <strong className="whitespace-nowrap">{c.total} un.</strong>
+                    </li>
+                  ))}
+                </Secao>
+              </div>
+            )}
+            <div hidden={aba !== 'formalizados'}>
+              <PedidosFormalizados
+                formalizados={formalizados}
+                liberado={liberado}
+                recebe={recebe}
               />
-              <Secao titulo="Lista de compra" vazio="Nada para comprar.">
-                {compras.map((c) => (
-                  <li key={c.codigo} className={LINHA}>
-                    <Foto i={c.itens.find((i) => i.desenho_url) ?? c.itens[0]} />
-                    <div className="flex-1 min-w-0">
-                      <Peca i={c} />
-                      {c.itens.map((i) => (
-                        <div key={i.item_id} className="flex flex-wrap items-center gap-x-2">
-                          <span className="text-sm font-semibold">{i.comprar} un.</span>
-                          <Etiqueta finalidade={i.finalidade} />
-                          <NoDesenho i={i} />
-                          <Origem i={i} />
-                          {i.repetido && <Repetido />}
-                          {i.da_matriz === 0 && cancelar(i)}
-                        </div>
-                      ))}
-                    </div>
-                    <button
-                      disabled={ocupado}
-                      onClick={() =>
-                        resolver(
-                          'comprar',
-                          c.itens.map((i) => ({ id: i.item_id, quantidade: i.comprar }))
-                        )
-                      }
-                      className={`${BOTAO} bg-sky-700 hover:bg-sky-800 text-white`}
-                    >
-                      Já pedi {c.total} un.
-                    </button>
-                  </li>
-                ))}
-              </Secao>
             </div>
           </>
         )}
