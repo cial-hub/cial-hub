@@ -1,3 +1,4 @@
+import { type Cores, nomeDaCor } from './coresDaPlanilha';
 import { LOJAS } from './lojas';
 import { modeloDoItem } from './nfe';
 
@@ -32,6 +33,8 @@ export interface Aba {
   emBlocos: boolean;
   // Loja de todas as máquinas da aba; vazio = vale a loja geral escolhida no formulário
   loja: string;
+  // O que a cor da célula quer dizer, pela legenda da própria planilha. Chave: "linha:coluna"
+  sinais: Record<string, string>;
 }
 
 // A pasta é de uma loja que não está na lista (Asa Sul): não pode cair na loja geral
@@ -44,6 +47,8 @@ export interface ItemDaPlanilha {
   nf: string;
   data: string;
   observacao: string;
+  // "VENDEU", "TRF PLAN • Letra vermelha, sem legenda"
+  cor: string;
 }
 
 export interface Recusada {
@@ -85,8 +90,45 @@ const juntar = (...partes: (string | false | undefined)[]) =>
 // O que está escrito junto da série
 const anotar = (c: Celula | undefined) => textoDaCelula(c).match(COM_TEXTO)?.[2] ?? '';
 
-// Legenda das cores da planilha, que não é importada: "TRF PLAN", "DEV N.B", "USANDO LOJA"
+// Legenda das cores da planilha: "TRF PLAN", "DEV N.B", "USANDO LOJA"
 const LEGENDA = /^(trf|dev|sumiu|vend|falta|usando|passando)/;
+
+const SEPARADOR = ' • ';
+export const separarCores = (cor: string | null) => (cor ? cor.split(SEPARADOR) : []);
+const juntarCores = (...cores: string[]) => Array.from(new Set(cores.flatMap(separarCores))).join(SEPARADOR);
+
+// A legenda vale para a própria aba. Pasta de modelos sem legenda usa a das outras pastas de modelos;
+// pasta de loja não, porque lá a mesma cor pode querer dizer outra coisa. Cor fora da legenda aparece
+// só com o nome dela, sem adivinhar.
+export function lerSinais(abas: Aba[], cores: Record<string, Cores>): Aba[] {
+  const legendas = abas.map((aba) => {
+    const legenda = new Map<string, string>();
+    aba.linhas.forEach((linha, n) =>
+      linha.forEach((c, i) => {
+        const texto = textoDaCelula(c);
+        const cor = cores[aba.nome]?.[`${n}:${i}`]?.fundo;
+        if (cor && nomeDaCor(cor) && LEGENDA.test(simples(texto)) && !legenda.has(cor)) {
+          legenda.set(cor, texto.toUpperCase());
+        }
+      })
+    );
+    return legenda;
+  });
+  const geral = new Map(abas.flatMap((a, n) => (a.modo === 'colunas' ? Array.from(legendas[n]) : [])).reverse());
+  return abas.map((aba, n) => {
+    const sinais: Record<string, string> = {};
+    for (const [onde, { fundo, letraVermelha }] of Object.entries(cores[aba.nome] ?? {})) {
+      const nome = fundo && nomeDaCor(fundo);
+      const texto =
+        legendas[n].get(fundo) ??
+        (aba.modo === 'colunas' ? geral.get(fundo) : undefined) ??
+        (nome ? `${nome}, sem legenda` : '');
+      const sinal = juntarCores(texto, letraVermelha ? 'Letra vermelha, sem legenda' : '');
+      if (sinal) sinais[onde] = sinal;
+    }
+    return { ...aba, sinais };
+  });
+}
 
 // A pasta geral, onde a máquina continua escrita depois de ir para a pasta de uma loja
 const ehMatriz = (aba: Aba) => /matriz/.test(simples(aba.nome));
@@ -176,6 +218,7 @@ export function abrirAba(nome: string, linhas: Celula[][], modelos: string[]): A
     modo: 'lista',
     emBlocos: pareceEmBlocos(linhas, aba.titulo, aba.colunas, modelos),
     loja: lojaDaAba(nome),
+    sinais: {},
   };
   // Fica a forma que dá modelo a mais séries; no empate, a primeira
   const pontos = (['lista', 'colunas', 'linhas'] as const).map((modo) => {
@@ -187,7 +230,7 @@ export function abrirAba(nome: string, linhas: Celula[][], modelos: string[]): A
   return { ...lista, modo: temSerie ? melhor.modo : 'fora' };
 }
 
-function acharColunas(nome: string, linhas: Celula[][], modelos: string[]): Omit<Aba, 'emBlocos' | 'modo' | 'loja'> {
+function acharColunas(nome: string, linhas: Celula[][], modelos: string[]): Omit<Aba, 'emBlocos' | 'modo' | 'loja' | 'sinais'> {
   const largura = Math.max(0, ...linhas.map((l) => l.length));
   const posicoes = Array.from({ length: largura }, (_, n) => n);
   const abaixo = (linha: number, coluna: number) => linhas.slice(linha + 1).map((l) => l[coluna]);
@@ -296,7 +339,8 @@ const CURTA = 'a série não tem 9 números; confira na plaqueta';
 const quaseSerie = (c: Celula | undefined) =>
   !(c instanceof Date) && /^\d{7,11}$/.test(textoDaCelula(c).replace(/[\s.-]/g, ''));
 
-const itemVazio = { nf: '', data: '', observacao: '' };
+const itemVazio = { nf: '', data: '', observacao: '', cor: '' };
+const corDa = (aba: Aba, linha: number, coluna: number) => aba.sinais[`${linha}:${coluna}`] ?? '';
 
 // "SUMIU" no lugar de um número, ou "VENDIDO" embaixo dele. A legenda das cores fica solta na aba.
 const ALERTA = /^(sumiu|vendid|falta)/;
@@ -332,7 +376,8 @@ function lerColunas(aba: Aba, modelos: string[]): Leitura {
       if (series.length) {
         temSerie = true;
         const observacao = anotar(linha[c]);
-        series.forEach((serie) => achadas.push({ ...itemVazio, serie, modelo, unidade, observacao, onde }));
+        const cor = corDa(aba, n, c);
+        series.forEach((serie) => achadas.push({ ...itemVazio, serie, modelo, unidade, observacao, cor, onde }));
         return;
       }
       if (quaseSerie(linha[c])) {
@@ -390,7 +435,8 @@ function lerLinhas(aba: Aba, modelos: string[]): Leitura {
       const series = seriesDaCelula(celula);
       const observacao = anotar(celula);
       const unidade = lojaDaLinha || lojaDaColuna[c] || '';
-      series.forEach((serie) => achadas.push({ ...itemVazio, serie, modelo, unidade, observacao, onde }));
+      const cor = corDa(aba, n, c);
+      series.forEach((serie) => achadas.push({ ...itemVazio, serie, modelo, unidade, observacao, cor, onde }));
       if (series.length) return;
       if (quaseSerie(celula)) {
         recusadas.push({ onde, texto: [modelo, texto].filter(Boolean).join(' • '), motivo: CURTA });
@@ -453,6 +499,7 @@ function lerLista(aba: Aba, modelos: string[]): Leitura {
         nf: campo('nf'),
         data: dataDoTexto(campo('data')),
         observacao: [campo('observacao'), anotacao].filter(Boolean).join('. '),
+        cor: corDa(aba, aba.titulo + n + 1, colunas.serie),
         onde,
       })
     );
@@ -523,6 +570,7 @@ export function lerAbas(abas: Aba[], modelos: string[], lojaPadrao: string) {
       continue;
     }
     if (antes.aba === item.aba) {
+      antes.cor = juntarCores(antes.cor, item.cor);
       repetidas.push({ serie, modelo, onde: `${antes.onde} e ${onde}` });
       continue;
     }
@@ -530,6 +578,7 @@ export function lerAbas(abas: Aba[], modelos: string[], lojaPadrao: string) {
     const [fica, outra] = ehMatriz(antes.aba) && !ehMatriz(item.aba) ? [item, antes] : [antes, item];
     itens.set(serie, {
       ...fica,
+      cor: juntarCores(fica.cor, outra.cor),
       observacao: juntar(fica.observacao, outra.observacao, `Também na pasta ${outra.aba.nome.trim()}`),
     });
     repetidas.push({ serie, modelo: fica.modelo, onde: `${antes.onde} e ${onde}` });
