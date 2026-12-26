@@ -56,7 +56,7 @@ export function CaixaDeRepetidas({ titulo, lista }: { titulo: string; lista: Rep
       </summary>
       <ul className="mt-2 space-y-1">
         {lista.slice(0, MOSTRAR).map((r) => (
-          <li key={r.serie}>
+          <li key={`${r.serie} ${r.onde}`}>
             <strong className="tracking-wider">{r.serie}</strong> {r.modelo || 'sem modelo'} • {r.onde}
           </li>
         ))}
