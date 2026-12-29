@@ -34,6 +34,8 @@ export interface NotaLida {
   numero: string;
   chave: string;
   data: string;
+  // Data com a hora, para saber o que veio antes no mesmo dia
+  emissao: string;
   itens: ItemDaNota[];
   complemento: string;
   // Séries citadas no final da nota sem dizer o modelo
@@ -122,6 +124,7 @@ export function lerNota(xml: string): NotaLida | null {
     numero: texto(inf, 'nNF'),
     chave: (inf.getAttribute('Id') ?? '').replace(/\D/g, ''),
     data: (texto(inf, 'dhEmi') || texto(inf, 'dEmi')).slice(0, 10),
+    emissao: texto(inf, 'dhEmi') || texto(inf, 'dEmi'),
     itens,
     avulsas: seriesDoComplemento(complemento),
     repetidas: semRepetir(repetidas),

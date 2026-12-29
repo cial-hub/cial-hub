@@ -147,7 +147,10 @@ export async function buscarModelos(): Promise<string[]> {
 }
 
 // Guarda só a série e o modelo de cada máquina; o resto da nota não sai do aparelho
-export async function guardarNota(nota: NotaLida, maquinas: MaquinaNaNota[]) {
+export async function guardarNota(
+  nota: Pick<NotaLida, 'numero' | 'chave' | 'data'>,
+  maquinas: MaquinaNaNota[]
+) {
   if (!supabase) return { novas: 0, erro: 'Sem conexão' };
   const { data, error } = await supabase.rpc('serie_guardar_nota', {
     p_nf: nota.numero,

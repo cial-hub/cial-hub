@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, FileUp } from 'lucide-react';
 import { BOTAO, BOTAO_CLARO, formatarData } from '@/components/oficina/comum';
-import { SaidaNaNota, Lote, NotaFora, abrirZip, costumaVoltar, lerLote } from '@/lib/notasEmLote';
+import { Lote, NotaFora, SaidaNaNota, costumaVoltar, lerZip, novoLote } from '@/lib/notasEmLote';
 import { supabase } from '@/lib/supabase';
 import { baixarPlanilha, buscarModelos, ehZip, guardarNota, mensagemDeErro } from './comum';
 import { CampoQuem } from './Pessoas';
@@ -44,6 +44,8 @@ const paraEnvio = (l: SaidaNaNota) => ({
   data: l.nota.data,
   vendedor: l.nota.vendedor,
 });
+
+const numero = (n: number) => n.toLocaleString('pt-BR');
 
 const dividir = <T,>(lista: T[], tamanho: number) =>
   Array.from({ length: Math.ceil(lista.length / tamanho) }, (_, n) => lista.slice(n * tamanho, (n + 1) * tamanho));
@@ -87,29 +89,37 @@ export default function SaidaPorNota({
     setErro('');
     setOcupado('Lendo as notas...');
     try {
-      const xmls: { nome: string; texto: string }[] = [];
+      const novo = novoLote(await buscarModelos());
       const fora: NotaFora[] = [];
+      let lidos = 0;
+      let aviso = 0;
+      const ler = (nome: string, texto: string, feito = 0) => {
+        novo.ler(nome, texto);
+        lidos += 1;
+        if (Date.now() - aviso < 300) return;
+        aviso = Date.now();
+        setOcupado(`Lendo as notas... ${numero(lidos)} arquivos${feito ? `, ${Math.floor(feito * 100)}%` : ''}`);
+      };
       for (const arquivo of arquivos) {
         if (ehZip(arquivo)) {
           try {
-            const aberto = abrirZip(new Uint8Array(await arquivo.arrayBuffer()));
-            xmls.push(...aberto.xmls);
-            fora.push(...aberto.fora);
+            fora.push(...(await lerZip(new Uint8Array(await arquivo.arrayBuffer()), ler)));
           } catch {
             fora.push({ nome: arquivo.name, motivo: 'Não consegui abrir este ZIP. Ele pode ter senha ou ser grande demais' });
           }
         } else if (/\.xml$/i.test(arquivo.name)) {
-          xmls.push({ nome: arquivo.name, texto: await arquivo.text() });
+          ler(arquivo.name, await arquivo.text());
         } else {
           fora.push({ nome: arquivo.name, motivo: 'Abra um ZIP ou o XML da nota' });
         }
       }
-      if (!xmls.length) {
+      if (!lidos) {
         return setErro(fora[0] ? `${fora[0].nome}: ${fora[0].motivo}.` : 'Não achei nenhum XML de nota neste arquivo.');
       }
-      const lido = lerLote(xmls, await buscarModelos());
+      const lido = novo.terminar();
       const conferidas: Linha[] = [];
       for (const parte of dividir(lido.saidas, POR_CONSULTA)) {
+        setOcupado(`Conferindo as séries... ${numero(conferidas.length)} de ${numero(lido.saidas.length)}`);
         const { respostas, erro: falha } = await chamar('', parte, false);
         if (falha) return setErro(falha);
         parte.forEach((s, n) => conferidas.push({ ...s, c: respostas[n] }));
@@ -169,13 +179,15 @@ export default function SaidaPorNota({
     }
     setLinhas((atuais) => atuais.map((l) => (mudou[l.serie] ? { ...l, c: mudou[l.serie] } : l)));
     // Deixa as séries disponíveis na aba Conferir. Se falhar, a baixa continua valendo.
-    const notas = new Map(aBaixar.filter((l) => l.modelo).map((l) => [l.nota.chave, l.nota]));
-    setOcupado('Terminando...');
-    for (const nota of Array.from(notas.values())) {
-      await guardarNota(
-        nota,
-        aBaixar.filter((l) => l.nota.chave === nota.chave && l.modelo).map(({ serie, modelo }) => ({ serie, modelo }))
+    const porNota = new Map<string, Linha[]>();
+    aBaixar.filter((l) => l.modelo).forEach((l) => porNota.set(l.nota.chave, [...(porNota.get(l.nota.chave) ?? []), l]));
+    let guardadas = 0;
+    for (const grupo of dividir(Array.from(porNota.values()), 6)) {
+      setOcupado(`Terminando... ${numero(guardadas)} de ${numero(porNota.size)} notas`);
+      await Promise.all(
+        grupo.map((g) => guardarNota(g[0].nota, g.map(({ serie, modelo }) => ({ serie, modelo }))))
       );
+      guardadas += grupo.length;
     }
     setOcupado('');
   }
@@ -204,9 +216,16 @@ export default function SaidaPorNota({
     );
   }
 
-  const notas = Array.from(new Set(prontas.map((l) => l.nota.chave))).map((chave) =>
-    prontas.filter((l) => l.nota.chave === chave)
-  );
+  const grupos = new Map<string, Linha[]>();
+  prontas.forEach((l) => {
+    const grupo = grupos.get(l.nota.chave);
+    if (grupo) grupo.push(l);
+    else grupos.set(l.nota.chave, [l]);
+  });
+  const notas = Array.from(grupos.values());
+  const motivosDeFora = Array.from(new Set((lote?.fora ?? []).map((f) => f.motivo)))
+    .map((motivo) => ({ motivo, lista: lote!.fora.filter((f) => f.motivo === motivo) }))
+    .sort((a, b) => b.lista.length - a.lista.length);
   const motivos = Array.from(new Set(paradas.map((l) => l.c.situacao)));
   const daPlanilha = prontas.filter((l) => l.c.situacao === 'NA PLANILHA').length;
   const livres = prontas.filter((l) => !feitas.has(l.serie)).map((l) => l.serie);
@@ -241,10 +260,11 @@ export default function SaidaPorNota({
           <>
             <p>
               <strong>
-                {lote.notas} {lote.notas === 1 ? 'nota lida' : 'notas lidas'}
-              </strong>{' '}
-              • {prontas.length} {prontas.length === 1 ? 'máquina pronta' : 'máquinas prontas'} para baixa
-              {paradas.length > 0 && ` • ${paradas.length} fora da baixa, com o motivo abaixo`}
+                {numero(lote.notas)} {lote.notas === 1 ? 'nota lida' : 'notas lidas'}
+              </strong>
+              {lote.de && lote.de !== lote.ate && `, de ${formatarData(lote.de)} a ${formatarData(lote.ate)}`} •{' '}
+              {prontas.length} {prontas.length === 1 ? 'máquina pronta' : 'máquinas prontas'} para baixa
+              {paradas.length > 0 && ` • ${numero(paradas.length)} fora da baixa, com o motivo abaixo`}
             </p>
             {daPlanilha > 0 && (
               <p className="text-sm text-slate-600">
@@ -325,8 +345,11 @@ export default function SaidaPorNota({
         return (
           <details key={motivo} open={lista.length <= 10} className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
             <summary className="cursor-pointer font-bold">
-              {MOTIVOS[motivo] ?? motivo}: {lista.length}
+              {MOTIVOS[motivo] ?? motivo}: {numero(lista.length)}
             </summary>
+            {motivo === 'SEM ENTRADA' && (
+              <p className="mt-1">É normal em venda antiga, de máquina que saiu antes deste controle.</p>
+            )}
             <ul className="mt-2 space-y-1">
               {lista.slice(0, MOSTRAR).map((l) => (
                 <li key={l.serie}>
@@ -344,23 +367,30 @@ export default function SaidaPorNota({
 
       {lote && lote.semSerie.length > 0 && (
         <p role="alert" className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
-          <strong>Notas de máquina sem número de série:</strong> {lote.semSerie.join(', ')}. Dê baixa na aba
+          <strong>Notas de máquina sem número de série:</strong> {lote.semSerie.slice(0, 50).join(', ')}
+          {lote.semSerie.length > 50 && ` e mais ${numero(lote.semSerie.length - 50)}; veja todas em Baixar lista`}. Dê baixa na aba
           Registrar, com o número da plaqueta.
         </p>
       )}
-      {lote && lote.fora.length > 0 && (
-        <details className="text-sm text-slate-700 bg-white border border-slate-200 rounded-lg p-3">
-          <summary className="cursor-pointer font-bold">Fora da baixa: {lote.fora.length}</summary>
+      {lote && lote.empresasNovas.length > 0 && (
+        <p role="alert" className="text-sm text-red-900 bg-red-50 border border-red-300 rounded-lg p-3">
+          <strong>Notas de máquina de empresa da CIAL que o site ainda não conhece:</strong>{' '}
+          {lote.empresasNovas.map((e) => `CNPJ ${e.cnpj} (${numero(e.notas)})`).join(', ')}. Elas ficaram fora da baixa.
+        </p>
+      )}
+      {motivosDeFora.map(({ motivo, lista }) => (
+        <details key={motivo} className="text-sm text-slate-700 bg-white border border-slate-200 rounded-lg p-3">
+          <summary className="cursor-pointer font-bold">
+            {motivo}: {numero(lista.length)}
+          </summary>
           <ul className="mt-2 space-y-1">
-            {lote.fora.slice(0, MOSTRAR).map((f, n) => (
-              <li key={n}>
-                <strong className="break-all">{f.nome}</strong> • {f.motivo}
-              </li>
+            {lista.slice(0, MOSTRAR).map((f, n) => (
+              <li key={n} className="break-all">{f.nome}</li>
             ))}
-            {lote.fora.length > MOSTRAR && <li>e mais {lote.fora.length - MOSTRAR}; veja todas em Baixar lista</li>}
+            {lista.length > MOSTRAR && <li>e mais {numero(lista.length - MOSTRAR)}; veja todas em Baixar lista</li>}
           </ul>
         </details>
-      )}
+      ))}
 
       {prontas.length > 0 && (
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
