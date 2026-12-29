@@ -137,7 +137,7 @@ export async function lerZip(
 }
 
 // XML do cancelamento, que costuma vir junto com as notas: devolve a chave da nota cancelada
-function chaveCancelada(xml: string) {
+export function chaveCancelada(xml: string) {
   if (!/<(\w+:)?(infEvento|infCanc|infInut)\b/.test(xml)) return null;
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const texto = (nome: string) => doc.getElementsByTagNameNS('*', nome)[0]?.textContent?.trim() ?? '';

@@ -9,6 +9,7 @@ import ConsultaDeSeries from '@/components/series/ConsultaDeSeries';
 import EntradaPorNota from '@/components/series/EntradaPorNota';
 import EstoqueInicial from '@/components/series/EstoqueInicial';
 import LojaParceira from '@/components/series/LojaParceira';
+import NotasDoEmail from '@/components/series/NotasDoEmail';
 import Painel from '@/components/series/Painel';
 import FormularioDeSerie from '@/components/series/FormularioDeSerie';
 import Pendencias from '@/components/series/Pendencias';
@@ -23,6 +24,7 @@ const ABAS = [
   'Registrar',
   'Entrada por nota',
   'Saída por nota',
+  'Notas do e-mail',
   'Estoque inicial',
   'Loja parceira',
   'Consultar',
@@ -117,6 +119,7 @@ export default function SeriesPage() {
         {aba === 'Saída por nota' && (
           <SaidaPorNota key={tentativa} zip={zip} aoReceber={() => setZip(null)} aoCancelar={recomecar} />
         )}
+        {aba === 'Notas do e-mail' && <NotasDoEmail />}
         {aba === 'Estoque inicial' && (
           <EstoqueInicial planilha={planilha} aoReceber={() => setPlanilha(null)} />
         )}
