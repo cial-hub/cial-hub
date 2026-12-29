@@ -18,6 +18,7 @@ import {
   avisoDeRepetidas,
   buscarModelos,
   ehExcel,
+  ehZip,
   buscarRegistros,
   mensagemDeErro,
   motivoDeRepetida,
@@ -45,11 +46,13 @@ export default function FormularioDeSerie({
   aoTerminar,
   aoCancelar,
   aoAbrirPlanilha,
+  aoAbrirZip,
 }: {
   corrigir?: Movimentacao;
   aoTerminar?: () => void;
   aoCancelar?: () => void;
   aoAbrirPlanilha?: (arquivo: File) => void;
+  aoAbrirZip?: (arquivo: File) => void;
 }) {
   const loja = useLoja();
   const [operacao, setOperacao] = useState<Operacao>(corrigir?.operacao ?? 'Entrada');
@@ -212,6 +215,7 @@ export default function FormularioDeSerie({
     e.target.value = '';
     if (!arquivo) return;
     if (aoAbrirPlanilha && ehExcel(arquivo)) return aoAbrirPlanilha(arquivo);
+    if (aoAbrirZip && ehZip(arquivo)) return aoAbrirZip(arquivo);
     const lida = lerNota(await arquivo.text());
     setNota(lida);
     setItem(-1);
@@ -562,8 +566,13 @@ export default function FormularioDeSerie({
           <label className={`${BOTAO_CLARO} cursor-pointer`}>
             <FileUp className="w-4 h-4" />
             Ler XML da NF-e
-            <input type="file" accept={`.xml,text/xml${aoAbrirPlanilha ? ',.xlsx,.xlsm' : ''}`} onChange={abrirNota} className="sr-only" />
+            <input type="file" accept={`.xml,text/xml${aoAbrirPlanilha ? ',.xlsx,.xlsm' : ''}${aoAbrirZip ? ',.zip' : ''}`} onChange={abrirNota} className="sr-only" />
           </label>
+          {aoAbrirZip && operacao === 'Saída' && (
+            <p className="mt-2 text-sm text-slate-600">
+              Várias notas de venda? Abra aqui o ZIP: a baixa de todas é feita na aba Saída por nota.
+            </p>
+          )}
         </div>
         {nota && nota.itens.length > 1 && maquinas.length === 0 && (
           <label className={rotulo}>

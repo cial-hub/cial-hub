@@ -56,6 +56,7 @@ export interface Movimentacao {
   modelo_fonte: string | null;
   origem_dado: string | null;
   quem: string | null;
+  vendedor: string | null;
   troca: boolean;
   descartado_em: string | null;
   serie_maquinas: { serie: string; modelo: string } | null;
@@ -64,7 +65,7 @@ export interface Movimentacao {
 export const COLUNAS_MAQUINA = 'id, modelo, serie, situacao, unidade, modelo_confirmado';
 export const COLUNAS_MOVIMENTACAO =
   'id, operacao, unidade_origem, unidade_destino, nf_numero, nf_chave, data_movimento, status, observacao, ' +
-  'modelo_lido, serie_fonte, modelo_fonte, origem_dado, quem, troca, descartado_em, serie_maquinas(serie, modelo)';
+  'modelo_lido, serie_fonte, modelo_fonte, origem_dado, quem, vendedor, troca, descartado_em, serie_maquinas(serie, modelo)';
 
 export function descreverSituacao(m: Pick<Maquina, 'situacao' | 'unidade'>) {
   if (m.situacao === 'em_estoque') return `Em estoque em ${m.unidade}`;
@@ -131,6 +132,8 @@ export interface Conferencia {
 
 // Excel aberto numa tela que lê nota: o lugar dele é o Estoque inicial
 export const ehExcel = (arquivo: File) => /\.xls[xmb]?$/i.test(arquivo.name);
+
+export const ehZip = (arquivo: File) => /\.zip$/i.test(arquivo.name);
 
 export async function buscarModelos(): Promise<string[]> {
   if (!supabase) return [];

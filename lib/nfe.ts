@@ -23,6 +23,12 @@ export interface NotaLida {
   destinatario: string;
   // Nota de entrada emitida pela própria empresa, como na devolução de um cliente
   deEntrada: boolean;
+  // "VENDA DE MERCADORIA", "REMESSA PARA CONSERTO"...
+  natureza: string;
+  // Nota de teste, cancelada ou denegada. Vazio = vale.
+  semValor: string;
+  // O Infopoint escreve no final da nota "Vendedor: FULANO - Local Cob.: ..."
+  vendedor: string;
   // Notas da STIHL: séries por modelo nas informações complementares
   numeradas: MaquinaNaNota[];
   numero: string;
@@ -77,6 +83,15 @@ export function lerNota(xml: string): NotaLida | null {
     return parte ? texto(parte, 'CNPJ') : '';
   };
   const complemento = texto(inf, 'infCpl');
+  // O protocolo da Sefaz fica fora do infNFe: 100 e 150 são nota autorizada
+  const protocolo = doc.getElementsByTagName('infProt')[0];
+  const retorno = protocolo ? texto(protocolo, 'cStat') : '';
+  const semValor =
+    texto(inf, 'tpAmb') === '2'
+      ? 'Nota de teste, sem valor fiscal'
+      : retorno && !['100', '150'].includes(retorno)
+        ? 'Nota cancelada ou não autorizada pela Sefaz'
+        : '';
   const itens = Array.from(inf.getElementsByTagName('det')).map((d) => {
     const descricao = texto(d, 'xProd');
     const detalhe = [
@@ -100,6 +115,9 @@ export function lerNota(xml: string): NotaLida | null {
     emitente: cnpj('emit'),
     destinatario: cnpj('dest'),
     deEntrada: texto(inf, 'tpNF') === '0',
+    natureza: texto(inf, 'natOp'),
+    semValor,
+    vendedor: (complemento.match(/\bvendedor(?:\(?a\)?)?\s*:\s*(.*?)\s*(?:\s-\s|[;|\r\n]|$)/i)?.[1] ?? '').slice(0, 80),
     numeradas,
     numero: texto(inf, 'nNF'),
     chave: (inf.getAttribute('Id') ?? '').replace(/\D/g, ''),
