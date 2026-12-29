@@ -2,7 +2,8 @@ import { empresaDaNota } from './lojas';
 import { lerNota, maquinasDaNota } from './nfe';
 import { chaveCancelada, costumaVoltar } from './notasEmLote';
 
-// O que a função notas-por-email guarda de cada XML. Sem motivo, a máquina entra na baixa automática.
+// O que a função notas-por-email guarda de cada XML. Sem motivo, a máquina é registrada
+// sozinha: a operação sai da própria nota.
 export type DoEmail =
   | { tipo: 'cancelamento'; chave: string }
   | { tipo: 'item'; arquivo: string; motivo: string }
@@ -11,7 +12,10 @@ export type DoEmail =
       chave: string;
       nf: string;
       data: string;
+      emissao: string;
+      operacao: 'Entrada' | 'Transferência' | 'Saída';
       empresa: string;
+      destino?: string;
       natureza: string;
       vendedor: string;
       serie?: string;
@@ -19,7 +23,8 @@ export type DoEmail =
       motivo?: string;
     };
 
-const MAQUINA = /\b(motosserra|ro[cç]adeira|soprador|pulverizador|lavadora|cortador de grama|perfurador|podador)/i;
+// No começo da descrição: "CORRENTE PARA MOTOSSERRA" é peça
+const MAQUINA = /^\s*(motosserra|ro[cç]adeira|soprador|pulverizador|lavadora|cortador de grama|perfurador|podador)\b/i;
 
 export function lerDoEmail(nome: string, xml: string, modelos: string[]): DoEmail[] {
   const cancelada = chaveCancelada(xml);
@@ -39,22 +44,20 @@ export function lerDoEmail(nome: string, xml: string, modelos: string[]): DoEmai
     chave: nota.chave,
     nf: nota.numero,
     data: nota.data,
+    emissao: nota.emissao,
+    operacao: daNota.operacao,
     empresa: daNota.empresa,
+    ...(daNota.destino && { destino: daNota.destino }),
     natureza: nota.natureza,
     vendedor: nota.vendedor,
   };
   const maquinas = maquinasDaNota(nota, modelos);
   if (!maquinas.length) {
-    const semSerie = daNota.operacao === 'Saída' && nota.itens.some((i) => MAQUINA.test(i.descricao));
-    return semSerie ? [{ ...base, motivo: 'SEM SÉRIE NA NOTA' }] : [];
-  }
-  // A baixa automática é só de saída. Entrada e transferência viram um aviso por nota.
-  if (daNota.operacao !== 'Saída') {
-    return [{ ...base, motivo: daNota.operacao === 'Entrada' ? 'NOTA DE ENTRADA' : 'TRANSFERÊNCIA' }];
+    return nota.itens.some((i) => MAQUINA.test(i.descricao)) ? [{ ...base, motivo: 'SEM SÉRIE NA NOTA' }] : [];
   }
   const motivo = !/<(\w+:)?infProt\b/.test(xml)
     ? 'SEM AUTORIZAÇÃO DA SEFAZ'
-    : costumaVoltar(nota.natureza)
+    : daNota.operacao !== 'Transferência' && costumaVoltar(nota.natureza)
       ? 'COSTUMA VOLTAR'
       : undefined;
   return maquinas.map(({ serie, modelo }) => ({ ...base, serie, modelo, ...(motivo && { motivo }) }));

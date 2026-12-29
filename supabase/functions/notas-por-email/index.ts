@@ -1,5 +1,5 @@
 // Função notas-por-email: recebe os XML que o leitor do Gmail (leitor-do-gmail.js) encontrou e guarda
-// as máquinas de cada nota. A baixa é feita no banco, às 12:00 e às 18:30 (supabase/32-baixa-por-email.sql).
+// as máquinas de cada nota. O registro é feito no banco, às 12:00 e às 18:30 (supabase/33-registrar-pelo-xml.sql).
 // Usa o mesmo leitor de notas do site, por isso é publicada pelo pacote.js. Ao mudar aqui ou em lib/, refazer:
 //   npx esbuild supabase/functions/notas-por-email/index.ts --bundle --format=esm --platform=neutral \
 //     --main-fields=module,main --external:npm:* --define:process.env.NODE_ENV='"production"' \

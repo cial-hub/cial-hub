@@ -14,7 +14,9 @@ interface Item {
   arquivo: string | null;
   nf: string | null;
   data_nf: string | null;
+  operacao: 'Entrada' | 'Transferência' | 'Saída';
   empresa: string | null;
+  destino: string | null;
   natureza: string | null;
   vendedor: string | null;
   serie: string | null;
@@ -38,24 +40,25 @@ interface Dados {
   contato: string | null;
 }
 
-const COLUNAS = 'id, arquivo, nf, data_nf, empresa, natureza, vendedor, serie, modelo, motivo, detalhe, quem, mudou_em';
+const COLUNAS = 'id, arquivo, nf, data_nf, operacao, empresa, destino, natureza, vendedor, serie, modelo, motivo, detalhe, quem, mudou_em';
 
 // O que a pessoa lê e o que ela faz em cada caso
 const MOTIVOS: Record<string, [string, string]> = {
   'JÁ SAIU': ['Já tinha baixa', 'Confira qual das duas notas é a certa.'],
-  'SEM ENTRADA': ['Não está no estoque nem na planilha', 'Registre a entrada: a baixa sai sozinha na próxima rodada.'],
+  'SEM ENTRADA': ['Não está no estoque nem na planilha', 'Registre a entrada: a nota é registrada sozinha na próxima rodada.'],
   'EM PENDÊNCIAS': ['Já está em Pendências', 'Corrija na aba Pendências.'],
   'MODELO DIFERENTE': ['Modelo diferente', 'Confira a plaqueta da máquina.'],
-  'SEM MODELO': ['A nota não diz o modelo', 'Dê baixa na aba Registrar.'],
+  'SEM MODELO': ['A nota não diz o modelo', 'Registre na aba Registrar.'],
   'VOLTOU DEPOIS': ['Voltou ao estoque depois desta venda', 'Se ela está na loja, tire da lista.'],
-  'COSTUMA VOLTAR': ['Saída que costuma voltar', 'Dê baixa só se a máquina não volta para a loja.'],
-  'CANCELADA DEPOIS DA BAIXA': ['Nota cancelada depois da baixa', 'Se a máquina ficou na loja, registre a entrada dela.'],
+  'EM OUTRA LOJA': ['Está em outra loja', 'Confira onde a máquina está.'],
+  'COSTUMA VOLTAR': ['Conserto, demonstração ou empréstimo', 'Registre só se a máquina entra ou sai de vez do estoque.'],
+  'CANCELADA DEPOIS DO REGISTRO': ['Nota cancelada depois de registrada', 'A máquina já teve outro registro, ou a nota era de compra. Confira onde ela está.'],
   'NOTA DE ENTRADA': ['Nota de entrada ou devolução', 'Registre na aba Entrada por nota ou Registrar.'],
   TRANSFERÊNCIA: ['Transferência entre lojas', 'Registre na aba Registrar.'],
-  'SEM SÉRIE NA NOTA': ['Nota de máquina sem número de série', 'Dê baixa na aba Registrar, com o número da plaqueta.'],
-  'SEM AUTORIZAÇÃO DA SEFAZ': ['Nota sem a autorização da Sefaz', 'Confira se a nota vale e dê baixa na aba Registrar.'],
+  'SEM SÉRIE NA NOTA': ['Nota de máquina sem número de série', 'Registre na aba Registrar, com o número da plaqueta.'],
+  'SEM AUTORIZAÇÃO DA SEFAZ': ['Nota sem a autorização da Sefaz', 'Confira se a nota vale e registre na aba Registrar.'],
   'XML COM DEFEITO': ['Arquivo que não abriu', 'Peça o XML de novo.'],
-  'SÓ O PDF': ['E-mail sem o XML da nota', 'O PDF não é lido. Dê baixa na aba Saída por nota ou Registrar.'],
+  'SÓ O PDF': ['E-mail sem o XML da nota', 'O PDF não é lido. Registre pela aba Registrar.'],
 };
 
 // Sempre no horário de Brasília, mesmo com o celular em outro fuso
@@ -68,13 +71,21 @@ const quando = (iso: string) =>
     minute: '2-digit',
   });
 
+const NOMES = { Entrada: 'Entrada', Transferência: 'Transferência', Saída: 'Venda ou saída' };
+
 const daNota = (i: Item) =>
   i.arquivo ??
-  [`NF ${i.nf}`, i.data_nf && formatarData(i.data_nf), i.empresa, i.vendedor && `Vendedor: ${i.vendedor}`]
+  [
+    NOMES[i.operacao],
+    `NF ${i.nf}`,
+    i.data_nf && formatarData(i.data_nf),
+    [i.empresa, i.destino].filter(Boolean).join(' para '),
+    i.vendedor && `Vendedor: ${i.vendedor}`,
+  ]
     .filter(Boolean)
     .join(' • ');
 
-// Notas que chegam por e-mail: a baixa é feita pelo banco às 12:00 e às 18:30. Aqui fica o que ele
+// Notas que chegam por e-mail: o banco registra às 12:00 e às 18:30. Aqui fica o que ele
 // não pôde decidir sozinho.
 export default function NotasDoEmail() {
   const [dados, setDados] = useState<Dados | null>(null);
@@ -147,20 +158,20 @@ export default function NotasDoEmail() {
     <section className="max-w-2xl space-y-4">
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-2">
         <p className="text-slate-700">
-          As notas que chegam no e-mail têm baixa automática <strong>às 12:00 e às 18:30</strong>, no horário de
-          Brasília, quando a série e o modelo batem.
+          As notas que chegam no e-mail são registradas sozinhas <strong>às 12:00 e às 18:30</strong>, no horário de
+          Brasília: compra e devolução entram, transferência muda de loja e venda dá baixa.
         </p>
         <p className="text-sm text-slate-600">
           {dados.rodada
-            ? `Última baixa automática: ${quando(dados.rodada.rodou_em)}, com ${dados.rodada.baixas} ${dados.rodada.baixas === 1 ? 'máquina' : 'máquinas'}.`
-            : 'A baixa automática ainda não rodou.'}
+            ? `Último registro automático: ${quando(dados.rodada.rodou_em)}, com ${dados.rodada.baixas} ${dados.rodada.baixas === 1 ? 'máquina' : 'máquinas'}.`
+            : 'O registro automático ainda não rodou.'}
           {dados.aguardando > 0 &&
             ` ${dados.aguardando} ${dados.aguardando === 1 ? 'máquina espera' : 'máquinas esperam'} o próximo horário.`}
         </p>
         {parado && (
           <p role="alert" className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-3">
             {dados.contato
-              ? `O e-mail não é lido desde ${quando(dados.contato)}. As notas novas só terão baixa quando a leitura voltar.`
+              ? `O e-mail não é lido desde ${quando(dados.contato)}. As notas novas só serão registradas quando a leitura voltar.`
               : 'A leitura do e-mail ainda não foi ligada.'}
           </p>
         )}
@@ -175,7 +186,7 @@ export default function NotasDoEmail() {
         </p>
       ) : (
         dados.conferir.map((i) => {
-          const [titulo, ajuda] = MOTIVOS[i.motivo ?? ''] ?? ['Não foi possível dar baixa', 'O sistema tenta de novo na próxima rodada.'];
+          const [titulo, ajuda] = MOTIVOS[i.motivo ?? ''] ?? ['Não foi possível registrar', 'O sistema tenta de novo na próxima rodada.'];
           return (
             <article key={i.id} className="rounded-xl border border-l-8 p-4 bg-amber-50 border-amber-500 text-amber-900">
               <p className="text-sm font-bold">{titulo}</p>
@@ -195,11 +206,11 @@ export default function NotasDoEmail() {
                   <CampoQuem rotulo="Quem está resolvendo" valor={quem} aoMudar={setQuem} />
                   {i.motivo === 'COSTUMA VOLTAR' && (
                     <button type="button" disabled={ocupado || !quem.trim()} onClick={() => resolver(i.id, true)} className={BOTAO_CLARO}>
-                      Dar baixa
+                      Registrar {i.operacao.toLowerCase()}
                     </button>
                   )}
                   <button type="button" disabled={ocupado || !quem.trim()} onClick={() => resolver(i.id, false)} className={BOTAO_CLARO}>
-                    Tirar da lista sem baixa
+                    Tirar da lista sem registrar
                   </button>
                   <button type="button" onClick={() => setAberto('')} className={BOTAO_CLARO}>
                     Voltar
@@ -220,13 +231,16 @@ export default function NotasDoEmail() {
 
       {dados.baixas.length > 0 && (
         <>
-          <h2 className="text-lg font-bold">Baixas feitas pelo e-mail</h2>
+          <h2 className="text-lg font-bold">Registradas pelo e-mail</h2>
           <ul className="bg-white rounded-xl border border-slate-200 shadow-sm divide-y divide-slate-100">
             {dados.baixas.map((i) => (
               <li key={i.id} className="px-4 py-3">
                 <span className="font-semibold tracking-wider">{i.serie}</span> {i.modelo}
                 <span className="block text-sm text-slate-600">
-                  {daNota(i)} • Baixa em {quando(i.mudou_em)}
+                  {daNota(i)} • Registrada em {quando(i.mudou_em)}
+                  {i.motivo === 'CANCELADA E DESFEITA' && (
+                    <strong className="block text-amber-900">Nota cancelada: o registro foi desfeito</strong>
+                  )}
                 </span>
               </li>
             ))}
