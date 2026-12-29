@@ -1,5 +1,5 @@
 -- Registra pela nota o que ela diz: compra e devolução entram, transferência muda de loja, venda sai.
--- Vale para as notas do e-mail e para o ZIP. Rodar depois do 32; publicar em seguida a função notas-por-email e o site.
+-- Vale para as notas do e-mail e para o ZIP. Já aplicado no banco em 29/12/2026, depois do 32.
 
 alter table public.serie_movimentacoes
   add column nf_emissao timestamptz,  -- data com a hora da nota, para saber o que veio antes no mesmo dia
