@@ -170,6 +170,7 @@ function Historico({ maquinaId }: { maquinaId: string }) {
           )}
           <span className="block text-slate-600">
             Fonte: {nomeDaFonte(m.origem_dado)} • Por {m.quem ?? 'não informado'}
+            {m.vendedor && ` • Vendedor: ${m.vendedor}`}
           </span>
         </li>
       ))}

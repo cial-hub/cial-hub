@@ -12,6 +12,7 @@ import LojaParceira from '@/components/series/LojaParceira';
 import Painel from '@/components/series/Painel';
 import FormularioDeSerie from '@/components/series/FormularioDeSerie';
 import Pendencias from '@/components/series/Pendencias';
+import SaidaPorNota from '@/components/series/SaidaPorNota';
 import TrocasDeChassi from '@/components/series/TrocaDeChassi';
 import CadastroDePessoas from '@/components/series/Pessoas';
 import RelatorioDeSeries from '@/components/series/RelatorioDeSeries';
@@ -21,6 +22,7 @@ const ABAS = [
   'Conferir',
   'Registrar',
   'Entrada por nota',
+  'Saída por nota',
   'Estoque inicial',
   'Loja parceira',
   'Consultar',
@@ -44,6 +46,12 @@ export default function SeriesPage() {
   function abrirPlanilha(arquivo: File) {
     setPlanilha(arquivo);
     irPara('Estoque inicial');
+  }
+  // ZIP aberto na aba Registrar: a baixa de várias notas tem aba própria
+  const [zip, setZip] = useState<File | null>(null);
+  function abrirZip(arquivo: File) {
+    setZip(arquivo);
+    irPara('Saída por nota');
   }
   function irPara(destino: (typeof ABAS)[number]) {
     setAba(destino);
@@ -96,10 +104,18 @@ export default function SeriesPage() {
         {aba === 'Painel' && <Painel irPara={irPara} />}
         {aba === 'Conferir' && <ConferirSerie />}
         {aba === 'Registrar' && (
-          <FormularioDeSerie key={tentativa} aoCancelar={recomecar} aoAbrirPlanilha={abrirPlanilha} />
+          <FormularioDeSerie
+            key={tentativa}
+            aoCancelar={recomecar}
+            aoAbrirPlanilha={abrirPlanilha}
+            aoAbrirZip={abrirZip}
+          />
         )}
         {aba === 'Entrada por nota' && (
           <EntradaPorNota key={tentativa} aoCancelar={recomecar} aoAbrirPlanilha={abrirPlanilha} />
+        )}
+        {aba === 'Saída por nota' && (
+          <SaidaPorNota key={tentativa} zip={zip} aoReceber={() => setZip(null)} aoCancelar={recomecar} />
         )}
         {aba === 'Estoque inicial' && (
           <EstoqueInicial planilha={planilha} aoReceber={() => setPlanilha(null)} />

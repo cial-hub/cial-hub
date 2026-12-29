@@ -24,7 +24,7 @@ const extraDe = (m: Movimentacao) =>
 function baixar(lista: Movimentacao[], nome: string) {
   baixarPlanilha(
     nome,
-    'Data;Operação;Empresa;Destino;Modelo;Série;Série na nota (troca de chassi);NF;Chave da NF;Registrado por;Observação',
+    'Data;Operação;Empresa;Destino;Modelo;Série;Série na nota (troca de chassi);NF;Chave da NF;Vendedor;Registrado por;Observação',
     lista.map((m) => [
       formatarData(m.data_movimento),
       m.operacao,
@@ -35,6 +35,7 @@ function baixar(lista: Movimentacao[], nome: string) {
       m.troca ? m.serie_fonte ?? '' : '',
       m.nf_numero ?? '',
       m.nf_chave ?? '',
+      m.vendedor ?? '',
       m.quem ?? '',
       m.observacao ?? '',
     ])
@@ -166,6 +167,7 @@ export default function RelatorioDeSeries() {
                     {m.operacao} • {descreverUnidade(m)}
                   </strong>{' '}
                   • {formatarData(m.data_movimento)} • NF {m.nf_numero ?? 'não informada'}
+                  {m.vendedor && ` • Vendedor: ${m.vendedor}`}
                   {m.troca && (
                     <span className="block my-1">
                       <EtiquetaDeTroca nota={m.serie_fonte} plaqueta={serieDe(m)} />
