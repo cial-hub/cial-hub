@@ -568,9 +568,9 @@ export default function FormularioDeSerie({
             Ler XML da NF-e
             <input type="file" accept={`.xml,text/xml${aoAbrirPlanilha ? ',.xlsx,.xlsm' : ''}${aoAbrirZip ? ',.zip' : ''}`} onChange={abrirNota} className="sr-only" />
           </label>
-          {aoAbrirZip && operacao === 'Saída' && (
+          {aoAbrirZip && (
             <p className="mt-2 text-sm text-slate-600">
-              Várias notas de venda? Abra aqui o ZIP: a baixa de todas é feita na aba Saída por nota.
+              Várias notas? Abra aqui o ZIP: todas são registradas de uma vez na aba Notas em ZIP.
             </p>
           )}
         </div>

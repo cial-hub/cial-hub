@@ -13,7 +13,7 @@ import NotasDoEmail from '@/components/series/NotasDoEmail';
 import Painel from '@/components/series/Painel';
 import FormularioDeSerie from '@/components/series/FormularioDeSerie';
 import Pendencias from '@/components/series/Pendencias';
-import SaidaPorNota from '@/components/series/SaidaPorNota';
+import NotasEmZip from '@/components/series/NotasEmZip';
 import TrocasDeChassi from '@/components/series/TrocaDeChassi';
 import CadastroDePessoas from '@/components/series/Pessoas';
 import RelatorioDeSeries from '@/components/series/RelatorioDeSeries';
@@ -23,7 +23,7 @@ const ABAS = [
   'Conferir',
   'Registrar',
   'Entrada por nota',
-  'Saída por nota',
+  'Notas em ZIP',
   'Notas do e-mail',
   'Estoque inicial',
   'Loja parceira',
@@ -49,11 +49,11 @@ export default function SeriesPage() {
     setPlanilha(arquivo);
     irPara('Estoque inicial');
   }
-  // ZIP aberto na aba Registrar: a baixa de várias notas tem aba própria
+  // ZIP aberto na aba Registrar: várias notas têm aba própria
   const [zip, setZip] = useState<File | null>(null);
   function abrirZip(arquivo: File) {
     setZip(arquivo);
-    irPara('Saída por nota');
+    irPara('Notas em ZIP');
   }
   function irPara(destino: (typeof ABAS)[number]) {
     setAba(destino);
@@ -116,8 +116,8 @@ export default function SeriesPage() {
         {aba === 'Entrada por nota' && (
           <EntradaPorNota key={tentativa} aoCancelar={recomecar} aoAbrirPlanilha={abrirPlanilha} />
         )}
-        {aba === 'Saída por nota' && (
-          <SaidaPorNota key={tentativa} zip={zip} aoReceber={() => setZip(null)} aoCancelar={recomecar} />
+        {aba === 'Notas em ZIP' && (
+          <NotasEmZip key={tentativa} zip={zip} aoReceber={() => setZip(null)} aoCancelar={recomecar} />
         )}
         {aba === 'Notas do e-mail' && <NotasDoEmail />}
         {aba === 'Estoque inicial' && (

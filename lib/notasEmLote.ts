@@ -2,7 +2,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { empresaDaNota } from './lojas';
 import { MaquinaNaNota, NotaLida, lerNota, maquinasDaNota } from './nfe';
 
-// Lê várias NF-e de uma vez, soltas ou em ZIP, e separa o que é saída de máquina da CIAL.
+// Lê várias NF-e de uma vez, soltas ou em ZIP, e separa as que movimentam máquina da CIAL.
 // Tudo no próprio aparelho: o ZIP não é enviado a lugar nenhum.
 
 const MB = 1024 * 1024;
@@ -17,13 +17,16 @@ export type Nota = Pick<
   'numero' | 'chave' | 'data' | 'emissao' | 'natureza' | 'vendedor' | 'semValor'
 >;
 
-export interface SaidaNaNota {
+// Uma máquina de uma nota. A operação vem do XML: quem emite, quem recebe e se é nota de entrada.
+export interface ItemDoLote {
+  operacao: 'Entrada' | 'Transferência' | 'Saída';
   serie: string;
   modelo: string;
+  origem: string | null;
+  destino: string | null;
   nota: Nota;
-  empresa: string;
-  // Outras notas de saída com a mesma série; vale a mais nova
-  outras: string[];
+  // Compra na STIHL, que diz de forma segura o modelo de cada série
+  daStihl: boolean;
 }
 
 export interface NotaFora {
@@ -32,9 +35,14 @@ export interface NotaFora {
 }
 
 export interface Lote {
-  saidas: SaidaNaNota[];
+  // Da nota mais antiga para a mais nova
+  itens: ItemDoLote[];
   fora: NotaFora[];
-  // Notas de saída com máquina e sem o número de série escrito
+  // Chaves das notas canceladas: se alguma já foi registrada, dá para desfazer
+  canceladas: string[];
+  // Notas sem o protocolo de autorização da Sefaz no XML
+  semProtocolo: string[];
+  // Notas com máquina e sem o número de série escrito
   semSerie: string[];
   // CNPJ da CIAL que o site ainda não conhece, com quantas notas emitiu
   empresasNovas: { cnpj: string; notas: number }[];
@@ -149,13 +157,15 @@ export function chaveCancelada(xml: string) {
   return texto('chNFe');
 }
 
-// Saída que costuma voltar para a loja: a pessoa decide se dá baixa
+// Máquina que entra ou sai por um tempo, ou que é do cliente: não muda o estoque sozinha
 export const costumaVoltar = (natureza: string) =>
   /conserto|reparo|demonstra|empr[eé]stimo|comodato|exposi|feira|dep[oó]sito|armaz|loca[cç]/i.test(natureza);
 
+// No começo da descrição: "CORRENTE PARA MOTOSSERRA" é peça
 const MAQUINA =
-  /\b(motosserra|ro[cç]adeira|soprador|pulverizador|lavadora|cortador de grama|perfurador|podador)/i;
+  /^\s*(motosserra|ro[cç]adeira|soprador|pulverizador|lavadora|cortador de grama|perfurador|podador)\b/i;
 const RAIZES_DA_CIAL = ['00591651', '55442442'];
+const RAIZ_DA_STIHL = '87235172';
 
 interface Resumida {
   nota: Nota;
@@ -163,6 +173,7 @@ interface Resumida {
   daNota: ReturnType<typeof empresaDaNota>;
   maquinas: MaquinaNaNota[];
   temMaquina: boolean;
+  protocolo: boolean;
 }
 
 export function novoLote(modelos: string[]) {
@@ -182,10 +193,11 @@ export function novoLote(modelos: string[]) {
       return;
     }
     const { numero, chave, data, emissao, natureza, vendedor, semValor } = lida;
-    if (chave.length !== 44 || !numero || !data) {
+    if (chave.length !== 44 || !/^\d+$/.test(numero) || !/^\d{4}-\d{2}-\d{2}$/.test(data)) {
       fora.push({ nome, motivo: 'Nota sem chave, número ou data' });
       return;
     }
+    if (semValor && !/teste/i.test(semValor)) canceladas.add(chave);
     // A mesma nota duas vezes no ZIP conta uma só; se uma das cópias diz que não vale, fica ela
     if (notas.has(chave) && !semValor) return;
     notas.set(chave, {
@@ -194,76 +206,61 @@ export function novoLote(modelos: string[]) {
       daNota: empresaDaNota(lida),
       maquinas: maquinasDaNota(lida, modelos),
       temMaquina: lida.itens.some((i) => MAQUINA.test(i.descricao)),
+      protocolo: /<(\w+:)?infProt\b/.test(texto),
     });
   }
 
   function terminar(): Lote {
+    const itens: ItemDoLote[] = [];
     const semSerie: string[] = [];
-    const saidas = new Map<string, SaidaNaNota>();
+    const semProtocolo: string[] = [];
     const novas = new Map<string, number>();
-    // Devolução de cliente: a máquina vendida voltou. Vale a última volta.
-    const voltas = new Map<string, Nota>();
-    // Da mais antiga para a mais nova
     const quando = (n: Nota) => Date.parse(n.emissao) || Date.parse(n.data);
     const emOrdem = Array.from(notas.values()).sort(
       (a, b) => quando(a.nota) - quando(b.nota) || Number(a.nota.numero) - Number(b.nota.numero)
     );
-    for (const { nota, emitente, daNota, maquinas, temMaquina } of emOrdem) {
+    for (const { nota, emitente, daNota, maquinas, temMaquina, protocolo } of emOrdem) {
       const nome = `NF ${nota.numero}`;
-      const semValor = canceladas.has(nota.chave) ? 'Nota cancelada' : nota.semValor;
+      const semValor = canceladas.has(nota.chave) ? 'Nota cancelada ou não autorizada' : nota.semValor;
       if (semValor) {
         fora.push({ nome, motivo: semValor });
-        continue;
-      }
-      if (!daNota) {
+      } else if (!daNota) {
         const daCial = RAIZES_DA_CIAL.includes(emitente.slice(0, 8));
         if (daCial && maquinas.length) novas.set(emitente, (novas.get(emitente) ?? 0) + 1);
         fora.push({
           nome,
           motivo: daCial ? 'Empresa da CIAL que o site ainda não conhece' : 'Nenhuma empresa da CIAL na nota',
         });
-        continue;
-      }
-      if (daNota.operacao !== 'Saída') {
-        if (daNota.operacao === 'Entrada') maquinas.forEach((m) => voltas.set(m.serie, nota));
-        fora.push({
-          nome,
-          motivo:
-            daNota.operacao === 'Transferência'
-              ? 'Transferência entre empresas da CIAL: use a aba Registrar'
-              : 'Nota de entrada: use a aba Entrada por nota ou Registrar',
-        });
-        continue;
-      }
-      if (!maquinas.length) {
+      } else if (!maquinas.length) {
         if (temMaquina) semSerie.push(nome);
         else fora.push({ nome, motivo: 'Sem máquina STIHL com número de série' });
-        continue;
-      }
-      for (const m of maquinas) {
-        const anterior = saidas.get(m.serie);
-        saidas.set(m.serie, {
-          ...m,
-          nota,
-          empresa: daNota.empresa,
-          outras: anterior ? [...anterior.outras, `NF ${anterior.nota.numero}`] : [],
+      } else if (daNota.operacao !== 'Transferência' && costumaVoltar(nota.natureza)) {
+        fora.push({
+          nome: `${nome}, ${nota.natureza}`,
+          motivo: 'Conserto, demonstração ou empréstimo: se for de vez, use a aba Registrar',
         });
+      } else {
+        if (!protocolo) semProtocolo.push(nome);
+        const { operacao, empresa, destino } = daNota;
+        for (const { serie, modelo } of maquinas) {
+          itens.push({
+            operacao,
+            serie,
+            modelo,
+            origem: operacao === 'Entrada' ? null : empresa,
+            destino: operacao === 'Entrada' ? empresa : destino || null,
+            nota,
+            daStihl: emitente.startsWith(RAIZ_DA_STIHL),
+          });
+        }
       }
     }
-    // Vendida, devolvida e vendida de novo: vale a última venda. Se a volta foi depois, não há baixa.
-    const lista = Array.from(saidas.values()).filter((s) => {
-      const volta = voltas.get(s.serie);
-      if (!volta || quando(volta) < quando(s.nota)) return true;
-      fora.push({
-        nome: `Série ${s.serie}, vendida na NF ${s.nota.numero} e de volta na NF ${volta.numero}`,
-        motivo: 'Máquina que voltou depois da última venda',
-      });
-      return false;
-    });
     const datas = emOrdem.map((n) => n.nota.data).sort();
     return {
-      saidas: lista,
+      itens,
       fora,
+      canceladas: Array.from(canceladas),
+      semProtocolo,
       semSerie,
       empresasNovas: Array.from(novas, ([cnpj, total]) => ({ cnpj, notas: total })),
       notas: notas.size,
