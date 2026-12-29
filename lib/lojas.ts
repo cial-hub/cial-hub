@@ -40,7 +40,10 @@ export function empresaDaNota(nota: NotaLida) {
   const empresa = de ?? para;
   if (!empresa) return null;
   if (de && para && de !== para) {
-    return { operacao: 'Transferência' as const, empresa: de, destino: para };
+    // Nota de entrada: quem emite é quem recebe a máquina
+    return nota.deEntrada
+      ? { operacao: 'Transferência' as const, empresa: para, destino: de }
+      : { operacao: 'Transferência' as const, empresa: de, destino: para };
   }
   const entra = de ? nota.deEntrada : true;
   return { operacao: entra ? ('Entrada' as const) : ('Saída' as const), empresa, destino: '' };

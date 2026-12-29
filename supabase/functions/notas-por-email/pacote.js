@@ -333,7 +333,7 @@ function empresaDaNota(nota) {
   const empresa = de ?? para;
   if (!empresa) return null;
   if (de && para && de !== para) {
-    return { operacao: "Transfer\xEAncia", empresa: de, destino: para };
+    return nota.deEntrada ? { operacao: "Transfer\xEAncia", empresa: para, destino: de } : { operacao: "Transfer\xEAncia", empresa: de, destino: para };
   }
   const entra = de ? nota.deEntrada : true;
   return { operacao: entra ? "Entrada" : "Sa\xEDda", empresa, destino: "" };
@@ -401,6 +401,7 @@ function lerNota(xml) {
     numero: texto(inf, "nNF"),
     chave: (inf.getAttribute("Id") ?? "").replace(/\D/g, ""),
     data: (texto(inf, "dhEmi") || texto(inf, "dEmi")).slice(0, 10),
+    emissao: texto(inf, "dhEmi") || texto(inf, "dEmi"),
     itens,
     avulsas: seriesDoComplemento(complemento),
     repetidas: semRepetir(repetidas),
@@ -477,7 +478,7 @@ function chaveCancelada(xml) {
 var costumaVoltar = (natureza) => /conserto|reparo|demonstra|empr[eé]stimo|comodato|exposi|feira|dep[oó]sito|armaz|loca[cç]/i.test(natureza);
 
 // lib/notaPorEmail.ts
-var MAQUINA = /\b(motosserra|ro[cç]adeira|soprador|pulverizador|lavadora|cortador de grama|perfurador|podador)/i;
+var MAQUINA = /^\s*(motosserra|ro[cç]adeira|soprador|pulverizador|lavadora|cortador de grama|perfurador|podador)\b/i;
 function lerDoEmail(nome, xml, modelos) {
   const cancelada = chaveCancelada(xml);
   if (cancelada !== null) return cancelada.length === 44 ? [{ tipo: "cancelamento", chave: cancelada }] : [];
@@ -494,19 +495,18 @@ function lerDoEmail(nome, xml, modelos) {
     chave: nota.chave,
     nf: nota.numero,
     data: nota.data,
+    emissao: nota.emissao,
+    operacao: daNota.operacao,
     empresa: daNota.empresa,
+    ...daNota.destino && { destino: daNota.destino },
     natureza: nota.natureza,
     vendedor: nota.vendedor
   };
   const maquinas = maquinasDaNota(nota, modelos);
   if (!maquinas.length) {
-    const semSerie = daNota.operacao === "Sa\xEDda" && nota.itens.some((i) => MAQUINA.test(i.descricao));
-    return semSerie ? [{ ...base, motivo: "SEM S\xC9RIE NA NOTA" }] : [];
+    return nota.itens.some((i) => MAQUINA.test(i.descricao)) ? [{ ...base, motivo: "SEM S\xC9RIE NA NOTA" }] : [];
   }
-  if (daNota.operacao !== "Sa\xEDda") {
-    return [{ ...base, motivo: daNota.operacao === "Entrada" ? "NOTA DE ENTRADA" : "TRANSFER\xCANCIA" }];
-  }
-  const motivo = !/<(\w+:)?infProt\b/.test(xml) ? "SEM AUTORIZA\xC7\xC3O DA SEFAZ" : costumaVoltar(nota.natureza) ? "COSTUMA VOLTAR" : void 0;
+  const motivo = !/<(\w+:)?infProt\b/.test(xml) ? "SEM AUTORIZA\xC7\xC3O DA SEFAZ" : daNota.operacao !== "Transfer\xEAncia" && costumaVoltar(nota.natureza) ? "COSTUMA VOLTAR" : void 0;
   return maquinas.map(({ serie, modelo }) => ({ ...base, serie, modelo, ...motivo && { motivo } }));
 }
 

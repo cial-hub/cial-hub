@@ -86,6 +86,9 @@ end $$;
 revoke all on function public.serie_email_receber(text, jsonb) from public, anon, authenticated;
 grant execute on function public.serie_email_receber(text, jsonb) to service_role;
 
+-- A função notas-por-email reconhece os modelos na descrição da nota
+grant select (marca, modelo, ativo) on public.equipamentos to service_role;
+
 -- O agendamento roda como postgres, sem usuário do site. Troca só a linha que confere o acesso.
 do $$
 declare
