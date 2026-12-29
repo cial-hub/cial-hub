@@ -1,5 +1,5 @@
 -- Baixa automática pelas notas que chegam por e-mail, às 12:00 e às 18:30 de Brasília.
--- Rodar depois do 31 e antes de publicar o site e a função notas-por-email.
+-- Já aplicado no banco em 29/12/2026, depois do 31.
 -- O leitor do e-mail (supabase/functions/notas-por-email/leitor-do-gmail.js) entrega os XML à função, que
 -- guarda aqui só série, modelo e dados da nota; nada do cliente. A baixa é feita pelo agendamento, no fim do arquivo.
 
@@ -70,7 +70,7 @@ begin
                  where name = 'serie_email_chave' and decrypted_secret = p_segredo) then
     return false;
   end if;
-  update public.serie_email_leitor set ultimo_contato = now();
+  update public.serie_email_leitor set ultimo_contato = now() where id;
   insert into public.serie_email_canceladas (chave)
     select distinct i->>'chave' from jsonb_array_elements(p_itens) i where i->>'tipo' = 'cancelamento'
     on conflict do nothing;

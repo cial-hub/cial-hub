@@ -1,8 +1,11 @@
 // Função notas-por-email: recebe os XML que o leitor do Gmail (leitor-do-gmail.js) encontrou e guarda
 // as máquinas de cada nota. A baixa é feita no banco, às 12:00 e às 18:30 (supabase/32-baixa-por-email.sql).
-// Usa o mesmo leitor de notas do site. Para publicar, sem exigir JWT, porque a chave própria é conferida no banco:
+// Usa o mesmo leitor de notas do site, por isso é publicada pelo pacote.js. Ao mudar aqui ou em lib/, refazer:
 //   npx esbuild supabase/functions/notas-por-email/index.ts --bundle --format=esm --platform=neutral \
-//     --main-fields=module,main --external:npm:* --define:process.env.NODE_ENV='"production"' --outfile=index.js
+//     --main-fields=module,main --external:npm:* --define:process.env.NODE_ENV='"production"' \
+//     --outfile=supabase/functions/notas-por-email/pacote.js
+// No Supabase, a função só importa o pacote.js deste repositório, preso ao commit. Publicar sem exigir JWT:
+// quem confere a chave é o banco.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { DOMParser } from "npm:@xmldom/xmldom@0.8.15";
 import { lerDoEmail } from "../../../lib/notaPorEmail";
